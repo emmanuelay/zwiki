@@ -3,7 +3,6 @@ package nodes
 import (
 	"bytes"
 	"context"
-	"errors"
 	"fmt"
 	"io/fs"
 	"os"
@@ -23,6 +22,10 @@ type Repository interface {
 	CreateNode(ctx context.Context, path string, node models.Node) error
 	UpdateNode(ctx context.Context, path string, node models.Node) error
 	DeleteNode(ctx context.Context, path string, node models.Node) error
+	RenameNode(ctx context.Context, oldPath, newPath string) error
+	CreateFolder(ctx context.Context, path string) error
+	DeleteFolder(ctx context.Context, path string) error
+	RenameFolder(ctx context.Context, oldPath, newPath string) error
 }
 
 type fileSystemRepository struct {
@@ -41,15 +44,26 @@ func (repo *fileSystemRepository) GetAll(ctx context.Context) (models.Folder, er
 		return models.Folder{}, err
 	}
 
-	nodes := []models.Node{}
+	allNodes := []models.Node{}
+	var dirs []string
 
 	err = filepath.WalkDir(absoluteRoot, func(path string, d fs.DirEntry, err error) error {
 
 		if strings.Contains(path, ".git/") || strings.Contains(path, ".vscode/") || strings.HasPrefix(d.Name(), ".") {
+			if d.IsDir() {
+				return filepath.SkipDir
+			}
 			return nil
 		}
 
-		if filepath.Ext(d.Name()) == ".md" && !d.IsDir() {
+		if d.IsDir() {
+			if path != absoluteRoot {
+				dirs = append(dirs, strings.ReplaceAll(path, absoluteRoot, ""))
+			}
+			return nil
+		}
+
+		if filepath.Ext(d.Name()) == ".md" {
 			title := strings.TrimSuffix(filepath.Base(path), ".md")
 
 			// Read frontmatter if available
@@ -78,12 +92,7 @@ func (repo *fileSystemRepository) GetAll(ctx context.Context) (models.Folder, er
 				node.ModTime = fi.ModTime().Unix()
 			}
 
-			nodes = append(nodes, node)
-			return nil
-		}
-
-		if d.IsDir() {
-			return nil
+			allNodes = append(allNodes, node)
 		}
 
 		return nil
@@ -100,8 +109,13 @@ func (repo *fileSystemRepository) GetAll(ctx context.Context) (models.Folder, er
 		Nodes:   []models.Node{},
 	}
 
-	for idx := range nodes {
-		node := nodes[idx]
+	// Ensure all directories exist in the tree (including empty ones)
+	for _, dir := range dirs {
+		root.FindFolder(strings.Split(dir, string(os.PathSeparator)))
+	}
+
+	for idx := range allNodes {
+		node := allNodes[idx]
 		path := filepath.Dir(node.Path)
 		folder := root.FindFolder(strings.Split(path, string(os.PathSeparator)))
 		folder.Nodes = append(folder.Nodes, node)
@@ -224,7 +238,28 @@ func (repo *fileSystemRepository) GetNodeContent(path string) (string, error) {
 }
 
 func (repo *fileSystemRepository) CreateNode(ctx context.Context, path string, node models.Node) error {
-	return errors.New("not implemented")
+	fullPath := filepath.Join(repo.root, path)
+	absolutePath, err := filepath.Abs(fullPath)
+	if err != nil {
+		return fmt.Errorf("failed building path: %w", err)
+	}
+
+	dir := filepath.Dir(absolutePath)
+	if err := os.MkdirAll(dir, 0755); err != nil {
+		return fmt.Errorf("failed creating directory: %w", err)
+	}
+
+	if _, err := os.Stat(absolutePath); err == nil {
+		return fmt.Errorf("file already exists: %s", path)
+	}
+
+	var buf strings.Builder
+	title := strings.TrimSuffix(filepath.Base(path), ".md")
+	buf.WriteString("---\ntitle: ")
+	buf.WriteString(title)
+	buf.WriteString("\n---\n")
+
+	return os.WriteFile(absolutePath, []byte(buf.String()), 0644)
 }
 
 func (repo *fileSystemRepository) UpdateNode(ctx context.Context, path string, node models.Node) error {
@@ -254,5 +289,61 @@ func (repo *fileSystemRepository) UpdateNode(ctx context.Context, path string, n
 }
 
 func (repo *fileSystemRepository) DeleteNode(ctx context.Context, path string, node models.Node) error {
-	return errors.New("not implemented")
+	fullPath := filepath.Join(repo.root, path)
+	absolutePath, err := filepath.Abs(fullPath)
+	if err != nil {
+		return fmt.Errorf("failed building path: %w", err)
+	}
+
+	return os.Remove(absolutePath)
+}
+
+func (repo *fileSystemRepository) RenameNode(ctx context.Context, oldPath, newPath string) error {
+	oldFull, err := filepath.Abs(filepath.Join(repo.root, oldPath))
+	if err != nil {
+		return fmt.Errorf("failed building old path: %w", err)
+	}
+
+	newFull, err := filepath.Abs(filepath.Join(repo.root, newPath))
+	if err != nil {
+		return fmt.Errorf("failed building new path: %w", err)
+	}
+
+	if err := os.MkdirAll(filepath.Dir(newFull), 0755); err != nil {
+		return fmt.Errorf("failed creating directory: %w", err)
+	}
+
+	return os.Rename(oldFull, newFull)
+}
+
+func (repo *fileSystemRepository) CreateFolder(ctx context.Context, path string) error {
+	fullPath, err := filepath.Abs(filepath.Join(repo.root, path))
+	if err != nil {
+		return fmt.Errorf("failed building path: %w", err)
+	}
+
+	return os.MkdirAll(fullPath, 0755)
+}
+
+func (repo *fileSystemRepository) DeleteFolder(ctx context.Context, path string) error {
+	fullPath, err := filepath.Abs(filepath.Join(repo.root, path))
+	if err != nil {
+		return fmt.Errorf("failed building path: %w", err)
+	}
+
+	return os.RemoveAll(fullPath)
+}
+
+func (repo *fileSystemRepository) RenameFolder(ctx context.Context, oldPath, newPath string) error {
+	oldFull, err := filepath.Abs(filepath.Join(repo.root, oldPath))
+	if err != nil {
+		return fmt.Errorf("failed building old path: %w", err)
+	}
+
+	newFull, err := filepath.Abs(filepath.Join(repo.root, newPath))
+	if err != nil {
+		return fmt.Errorf("failed building new path: %w", err)
+	}
+
+	return os.Rename(oldFull, newFull)
 }

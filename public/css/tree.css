@@ -188,6 +188,85 @@
 	background: rgba(255, 255, 255, 0.1);
 }
 
+/* Context menu */
+
+#context-menu {
+	position: fixed;
+	z-index: 1000;
+	background: #fff;
+	border: 1px solid #d1d5db;
+	border-radius: 6px;
+	box-shadow: 0 4px 16px rgba(0, 0, 0, 0.12);
+	min-width: 160px;
+	padding: 4px 0;
+}
+
+#context-menu ul {
+	list-style: none;
+	margin: 0;
+	padding: 0;
+}
+
+#context-menu li {
+	padding: 6px 12px;
+	font-size: 0.8125rem;
+	color: #374151;
+	cursor: pointer;
+	display: flex;
+	align-items: center;
+	gap: 8px;
+}
+
+#context-menu li:hover {
+	background: #f3f4f6;
+}
+
+#context-menu li.danger {
+	color: #dc2626;
+}
+
+#context-menu li.danger:hover {
+	background: #fef2f2;
+}
+
+#context-menu .separator {
+	height: 1px;
+	background: #e5e7eb;
+	margin: 4px 0;
+	padding: 0;
+	cursor: default;
+}
+
+#context-menu .separator:hover {
+	background: #e5e7eb;
+}
+
+:root.dark #context-menu {
+	background: #1f2937;
+	border-color: #374151;
+	box-shadow: 0 4px 16px rgba(0, 0, 0, 0.4);
+}
+
+:root.dark #context-menu li {
+	color: #d1d5db;
+}
+
+:root.dark #context-menu li:hover {
+	background: #374151;
+}
+
+:root.dark #context-menu li.danger {
+	color: #f87171;
+}
+
+:root.dark #context-menu li.danger:hover {
+	background: #371717;
+}
+
+:root.dark #context-menu .separator {
+	background: #374151;
+}
+
 /* Outline (kept here from before) */
 
 :root.dark #outline .outline-title {

@@ -58,6 +58,10 @@ func (api *Api) Serve() {
 			gr.Delete("/delete", api.DeleteNode)
 			gr.Get("/search", api.Search)
 			gr.Get("/tags", api.GetTags)
+			gr.Put("/rename", api.RenameNode)
+			gr.Post("/create-folder", api.CreateFolder)
+			gr.Delete("/folder", api.DeleteFolder)
+			gr.Put("/rename-folder", api.RenameFolder)
 		})
 	})
 
@@ -137,11 +141,152 @@ func (a *Api) UpdateNode(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *Api) CreateNode(w http.ResponseWriter, r *http.Request) {
-	respondWithJSON(w, http.StatusOK, map[string]string{"status": "createNode"})
+	var payload struct {
+		Path     string `json:"path"`
+		Filename string `json:"filename"`
+	}
+
+	if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+		respondWithError(w, http.StatusBadRequest, "invalid payload")
+		return
+	}
+
+	filename := strings.TrimSpace(payload.Filename)
+	if filename == "" {
+		respondWithError(w, http.StatusBadRequest, "filename is required")
+		return
+	}
+
+	if !strings.HasSuffix(filename, ".md") {
+		filename += ".md"
+	}
+
+	nodePath := payload.Path + "/" + filename
+
+	if err := a.repo.CreateNode(r.Context(), nodePath, models.Node{}); err != nil {
+		respondWithError(w, http.StatusBadRequest, fmt.Sprintf("failed creating node: %v", err))
+		return
+	}
+
+	node, err := a.repo.GetNode(r.Context(), nodePath)
+	if err == nil {
+		a.search.IndexNode(node)
+	}
+
+	respondWithJSON(w, http.StatusOK, map[string]interface{}{"status": "createNode", "path": nodePath})
 }
 
 func (a *Api) DeleteNode(w http.ResponseWriter, r *http.Request) {
+	path := strings.TrimSpace(r.URL.Query().Get("node"))
+	if path == "" {
+		respondWithError(w, http.StatusBadRequest, "missing node path")
+		return
+	}
+
+	if err := a.repo.DeleteNode(r.Context(), path, models.Node{}); err != nil {
+		respondWithError(w, http.StatusBadRequest, fmt.Sprintf("failed deleting node: %v", err))
+		return
+	}
+
+	a.search.DeleteNode(path)
+
 	respondWithJSON(w, http.StatusOK, map[string]string{"status": "deleteNode"})
+}
+
+func (a *Api) RenameNode(w http.ResponseWriter, r *http.Request) {
+	var payload struct {
+		OldPath string `json:"oldPath"`
+		NewPath string `json:"newPath"`
+	}
+
+	if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+		respondWithError(w, http.StatusBadRequest, "invalid payload")
+		return
+	}
+
+	if payload.OldPath == "" || payload.NewPath == "" {
+		respondWithError(w, http.StatusBadRequest, "oldPath and newPath are required")
+		return
+	}
+
+	if err := a.repo.RenameNode(r.Context(), payload.OldPath, payload.NewPath); err != nil {
+		respondWithError(w, http.StatusBadRequest, fmt.Sprintf("failed renaming node: %v", err))
+		return
+	}
+
+	a.search.DeleteNode(payload.OldPath)
+	node, err := a.repo.GetNode(r.Context(), payload.NewPath)
+	if err == nil {
+		a.search.IndexNode(node)
+	}
+
+	respondWithJSON(w, http.StatusOK, map[string]interface{}{"status": "renameNode", "newPath": payload.NewPath})
+}
+
+func (a *Api) CreateFolder(w http.ResponseWriter, r *http.Request) {
+	var payload struct {
+		Path string `json:"path"`
+		Name string `json:"name"`
+	}
+
+	if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+		respondWithError(w, http.StatusBadRequest, "invalid payload")
+		return
+	}
+
+	name := strings.TrimSpace(payload.Name)
+	if name == "" {
+		respondWithError(w, http.StatusBadRequest, "folder name is required")
+		return
+	}
+
+	folderPath := payload.Path + "/" + name
+
+	if err := a.repo.CreateFolder(r.Context(), folderPath); err != nil {
+		respondWithError(w, http.StatusBadRequest, fmt.Sprintf("failed creating folder: %v", err))
+		return
+	}
+
+	respondWithJSON(w, http.StatusOK, map[string]string{"status": "createFolder"})
+}
+
+func (a *Api) DeleteFolder(w http.ResponseWriter, r *http.Request) {
+	path := strings.TrimSpace(r.URL.Query().Get("path"))
+	if path == "" {
+		respondWithError(w, http.StatusBadRequest, "missing folder path")
+		return
+	}
+
+	if err := a.repo.DeleteFolder(r.Context(), path); err != nil {
+		respondWithError(w, http.StatusBadRequest, fmt.Sprintf("failed deleting folder: %v", err))
+		return
+	}
+
+	respondWithJSON(w, http.StatusOK, map[string]string{"status": "deleteFolder"})
+}
+
+func (a *Api) RenameFolder(w http.ResponseWriter, r *http.Request) {
+	var payload struct {
+		OldPath string `json:"oldPath"`
+		NewPath string `json:"newPath"`
+	}
+
+	if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+		respondWithError(w, http.StatusBadRequest, "invalid payload")
+		return
+	}
+
+	if payload.OldPath == "" || payload.NewPath == "" {
+		respondWithError(w, http.StatusBadRequest, "oldPath and newPath are required")
+		return
+	}
+
+	if err := a.repo.RenameFolder(r.Context(), payload.OldPath, payload.NewPath); err != nil {
+		respondWithError(w, http.StatusBadRequest, fmt.Sprintf("failed renaming folder: %v", err))
+		return
+	}
+
+	respondWithJSON(w, http.StatusOK, map[string]interface{}{"status": "renameFolder", "newPath": payload.NewPath})
 }
 
 func (a *Api) Search(w http.ResponseWriter, r *http.Request) {

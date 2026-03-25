@@ -306,12 +306,23 @@ function renderTreeElement(rootElement, rootFolder, parentPath) {
 
 		checkbox.type = "checkbox";
 		checkbox.id = "folder:" + folderPath;
-		label.htmlFor = "folder:" + folderPath;
 
 		const folderIcon = document.createElement("span");
 		folderIcon.className = "folder-icon";
 		label.appendChild(folderIcon);
 		label.appendChild(document.createTextNode(folder.name));
+
+		// Toggle checkbox on left-click only (no htmlFor, so right-click won't toggle)
+		label.addEventListener("click", function(e) {
+			e.preventDefault();
+			checkbox.checked = !checkbox.checked;
+		});
+
+		label.addEventListener("contextmenu", function(e) {
+			e.preventDefault();
+			e.stopPropagation();
+			showContextMenu(e, "folder", folderPath, folder);
+		});
 
 		li.appendChild(checkbox);
 		li.appendChild(label);
@@ -332,6 +343,11 @@ function renderTreeElement(rootElement, rootFolder, parentPath) {
 				span.classList.add("active");
 				loadNode(node.path);
 				if (window.innerWidth < 768) toggleSidebar();
+			});
+			span.addEventListener("contextmenu", function(e) {
+				e.preventDefault();
+				e.stopPropagation();
+				showContextMenu(e, "node", node.path);
 			});
 			li.appendChild(span);
 			ul.appendChild(li);
@@ -1090,4 +1106,231 @@ function attachLinkHandlers() {
 			a.setAttribute("rel", "noopener noreferrer");
 		}
 	});
+}
+
+// --- Context Menu ---
+
+function showContextMenu(e, type, path, folderData) {
+	const menu = document.getElementById("context-menu");
+	const ul = menu.querySelector("ul");
+	ul.innerHTML = "";
+
+	const items = [];
+
+	// "New" actions available on both folders and nodes
+	const parentPath = type === "folder" ? path : path.substring(0, path.lastIndexOf("/"));
+	items.push({ label: "New File", action: () => createFile(parentPath) });
+	items.push({ label: "New Folder", action: () => createFolder(parentPath) });
+
+	items.push({ separator: true });
+
+	if (type === "node") {
+		const filename = path.substring(path.lastIndexOf("/") + 1);
+		items.push({ label: "Rename", action: () => renameFile(path, filename) });
+		items.push({ label: "Delete", className: "danger", action: () => deleteFile(path) });
+	} else {
+		const folderName = path.substring(path.lastIndexOf("/") + 1);
+		items.push({ label: "Rename", action: () => renameFolder(path, folderName) });
+		items.push({ label: "Delete", className: "danger", action: () => deleteFolder(path, folderData) });
+	}
+
+	for (const item of items) {
+		if (item.separator) {
+			const sep = document.createElement("li");
+			sep.className = "separator";
+			ul.appendChild(sep);
+			continue;
+		}
+		const li = document.createElement("li");
+		li.textContent = item.label;
+		if (item.className) li.className = item.className;
+		li.addEventListener("click", () => {
+			hideContextMenu();
+			item.action();
+		});
+		ul.appendChild(li);
+	}
+
+	menu.classList.remove("hidden");
+
+	// Position: ensure menu stays within viewport
+	const menuRect = menu.getBoundingClientRect();
+	let x = e.clientX;
+	let y = e.clientY;
+	if (x + menuRect.width > window.innerWidth) x = window.innerWidth - menuRect.width - 4;
+	if (y + menuRect.height > window.innerHeight) y = window.innerHeight - menuRect.height - 4;
+	menu.style.left = x + "px";
+	menu.style.top = y + "px";
+}
+
+function hideContextMenu() {
+	document.getElementById("context-menu").classList.add("hidden");
+}
+
+document.addEventListener("click", hideContextMenu);
+document.addEventListener("keydown", function(e) {
+	if (e.key === "Escape") hideContextMenu();
+});
+
+function countFolderFiles(folderData) {
+	if (!folderData) return 0;
+	let count = (folderData.nodes || []).length;
+	for (const sub of (folderData.folders || [])) {
+		count += countFolderFiles(sub);
+	}
+	return count;
+}
+
+async function createFile(parentPath) {
+	const filename = prompt("Enter filename:");
+	if (!filename || !filename.trim()) return;
+
+	const response = await fetch("/api/create", {
+		method: "POST",
+		headers: { "Content-Type": "application/json" },
+		body: JSON.stringify({ path: parentPath, filename: filename.trim() })
+	});
+
+	if (!response.ok) {
+		const err = await response.json();
+		alert("Failed to create file: " + (err.error || response.status));
+		return;
+	}
+
+	const result = await response.json();
+	lastSaveTime = Date.now();
+	await refreshTree();
+	if (result.path) {
+		loadNode(result.path);
+	}
+}
+
+async function createFolder(parentPath) {
+	const name = prompt("Enter folder name:");
+	if (!name || !name.trim()) return;
+
+	const response = await fetch("/api/create-folder", {
+		method: "POST",
+		headers: { "Content-Type": "application/json" },
+		body: JSON.stringify({ path: parentPath, name: name.trim() })
+	});
+
+	if (!response.ok) {
+		const err = await response.json();
+		alert("Failed to create folder: " + (err.error || response.status));
+		return;
+	}
+
+	lastSaveTime = Date.now();
+	await refreshTree();
+}
+
+async function renameFile(oldPath, currentName) {
+	const baseName = currentName.replace(/\.md$/, "");
+	const newName = prompt("Enter new filename:", baseName);
+	if (!newName || !newName.trim() || newName.trim() === baseName) return;
+
+	let newFilename = newName.trim();
+	if (!newFilename.endsWith(".md")) newFilename += ".md";
+
+	const dir = oldPath.substring(0, oldPath.lastIndexOf("/"));
+	const newPath = dir + "/" + newFilename;
+
+	const response = await fetch("/api/rename", {
+		method: "PUT",
+		headers: { "Content-Type": "application/json" },
+		body: JSON.stringify({ oldPath, newPath })
+	});
+
+	if (!response.ok) {
+		const err = await response.json();
+		alert("Failed to rename file: " + (err.error || response.status));
+		return;
+	}
+
+	lastSaveTime = Date.now();
+	await refreshTree();
+	if (currentPath === oldPath) {
+		loadNode(newPath);
+	}
+}
+
+async function deleteFile(path) {
+	if (!confirm("Delete this file?")) return;
+
+	const response = await fetch("/api/delete?node=" + encodeURIComponent(path), {
+		method: "DELETE"
+	});
+
+	if (!response.ok) {
+		const err = await response.json();
+		alert("Failed to delete file: " + (err.error || response.status));
+		return;
+	}
+
+	lastSaveTime = Date.now();
+	await refreshTree();
+	if (currentPath === path) {
+		currentPath = "";
+		document.getElementById("content-title").innerText = "File deleted";
+		document.getElementById("viewer").innerHTML = "<p>The file has been deleted.</p>";
+	}
+}
+
+async function renameFolder(oldPath, currentName) {
+	const newName = prompt("Enter new folder name:", currentName);
+	if (!newName || !newName.trim() || newName.trim() === currentName) return;
+
+	const parentDir = oldPath.substring(0, oldPath.lastIndexOf("/"));
+	const newPath = parentDir + "/" + newName.trim();
+
+	const response = await fetch("/api/rename-folder", {
+		method: "PUT",
+		headers: { "Content-Type": "application/json" },
+		body: JSON.stringify({ oldPath, newPath })
+	});
+
+	if (!response.ok) {
+		const err = await response.json();
+		alert("Failed to rename folder: " + (err.error || response.status));
+		return;
+	}
+
+	lastSaveTime = Date.now();
+	await refreshTree();
+
+	// If currently viewing a file inside the renamed folder, update path
+	if (currentPath && currentPath.startsWith(oldPath + "/")) {
+		const newNodePath = newPath + currentPath.substring(oldPath.length);
+		loadNode(newNodePath);
+	}
+}
+
+async function deleteFolder(path, folderData) {
+	const fileCount = countFolderFiles(folderData);
+	if (fileCount > 0) {
+		if (!confirm("This folder contains " + fileCount + " file" + (fileCount !== 1 ? "s" : "") + ". Delete anyway?")) return;
+	} else {
+		if (!confirm("Delete this empty folder?")) return;
+	}
+
+	const response = await fetch("/api/folder?path=" + encodeURIComponent(path), {
+		method: "DELETE"
+	});
+
+	if (!response.ok) {
+		const err = await response.json();
+		alert("Failed to delete folder: " + (err.error || response.status));
+		return;
+	}
+
+	lastSaveTime = Date.now();
+	await refreshTree();
+
+	// If currently viewing a file inside the deleted folder, clear viewer
+	if (currentPath && currentPath.startsWith(path + "/")) {
+		currentPath = "";
+		document.getElementById("content-title").innerText = "Folder deleted";
+		document.getElementById("viewer").innerHTML = "<p>The folder containing this file has been deleted.</p>";
+	}
 }
