@@ -1,7 +1,6 @@
 package nodes
 
 import (
-	"bytes"
 	"context"
 	"fmt"
 	"io/fs"
@@ -10,9 +9,9 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/adrg/frontmatter"
 	"github.com/emmanuelay/zwiki/models"
 	"github.com/emmanuelay/zwiki/pkg/md5"
+	"gopkg.in/yaml.v2"
 )
 
 type Repository interface {
@@ -66,18 +65,12 @@ func (repo *fileSystemRepository) GetAll(ctx context.Context) (models.Folder, er
 		if filepath.Ext(d.Name()) == ".md" {
 			title := strings.TrimSuffix(filepath.Base(path), ".md")
 
-			// Read frontmatter if available
+			// Title: frontmatter title, else first "# heading", else filename
 			var meta map[string]string
 			if data, readErr := os.ReadFile(path); readErr == nil {
-				var matter map[string]any
-				if _, parseErr := frontmatter.Parse(bytes.NewReader(data), &matter); parseErr == nil {
-					if fmTitle, ok := matter["title"].(string); ok && fmTitle != "" {
-						title = fmTitle
-					}
-					meta = make(map[string]string)
-					for k, v := range matter {
-						meta[k] = fmt.Sprintf("%v", v)
-					}
+				if fields, body, parseErr := parseFrontmatter(data); parseErr == nil {
+					meta = metaFromFields(fields)
+					title = documentTitle(meta, body, title)
 				}
 			}
 
@@ -128,7 +121,7 @@ func (repo *fileSystemRepository) GetAll(ctx context.Context) (models.Folder, er
 
 func sortFolder(f *models.Folder) {
 	sort.Slice(f.Nodes, func(i, j int) bool {
-		return naturalLess(f.Nodes[i].Title, f.Nodes[j].Title)
+		return naturalLess(treeLabel(f.Nodes[i]), treeLabel(f.Nodes[j]))
 	})
 	sort.Slice(f.Folders, func(i, j int) bool {
 		return naturalLess(f.Folders[i].Name, f.Folders[j].Name)
@@ -136,6 +129,16 @@ func sortFolder(f *models.Folder) {
 	for idx := range f.Folders {
 		sortFolder(&f.Folders[idx])
 	}
+}
+
+// treeLabel is how a document appears in the sidebar: its frontmatter title,
+// else its filename. Unlike Title it doesn't fall back to the first heading,
+// so the tree stays short and filename-ordered.
+func treeLabel(n models.Node) string {
+	if t := strings.TrimSpace(n.Meta["title"]); t != "" {
+		return t
+	}
+	return strings.TrimSuffix(filepath.Base(n.Path), ".md")
 }
 
 func naturalLess(a, b string) bool {
@@ -193,22 +196,19 @@ func (repo *fileSystemRepository) GetNode(ctx context.Context, path string) (mod
 		return models.Node{}, fmt.Errorf("failed reading file at '%v': %w", absolutePath, err)
 	}
 
-	var matter map[string]any
-	body, err := frontmatter.Parse(bytes.NewReader(data), &matter)
+	fields, body, err := parseFrontmatter(data)
 	if err != nil {
 		return models.Node{}, fmt.Errorf("failed parsing frontmatter: %w", err)
 	}
 
-	meta := make(map[string]string)
-	for k, v := range matter {
-		meta[k] = fmt.Sprintf("%v", v)
-	}
+	meta := metaFromFields(fields)
 
 	content := strings.TrimSpace(string(body))
 
 	node := models.Node{
 		ID:      absolutePath,
 		Path:    "/" + strings.TrimPrefix(path, "/"),
+		Title:   documentTitle(meta, body, strings.TrimSuffix(filepath.Base(path), ".md")),
 		Content: content,
 		Meta:    meta,
 	}
@@ -228,8 +228,7 @@ func (repo *fileSystemRepository) GetNodeContent(path string) (string, error) {
 		return "", err
 	}
 
-	var matter map[string]any
-	body, err := frontmatter.Parse(bytes.NewReader(data), &matter)
+	_, body, err := parseFrontmatter(data)
 	if err != nil {
 		return "", err
 	}
@@ -253,13 +252,11 @@ func (repo *fileSystemRepository) CreateNode(ctx context.Context, path string, n
 		return fmt.Errorf("file already exists: %s", path)
 	}
 
-	var buf strings.Builder
+	// Start the note with a heading rather than a frontmatter title: the
+	// heading is what the reader sees and edits, and documentTitle falls back
+	// to it, so renaming the note is just a matter of editing that line.
 	title := strings.TrimSuffix(filepath.Base(path), ".md")
-	buf.WriteString("---\ntitle: ")
-	buf.WriteString(title)
-	buf.WriteString("\n---\n")
-
-	return os.WriteFile(absolutePath, []byte(buf.String()), 0644)
+	return os.WriteFile(absolutePath, []byte("# "+title+"\n"), 0644)
 }
 
 func (repo *fileSystemRepository) UpdateNode(ctx context.Context, path string, node models.Node) error {
@@ -269,23 +266,21 @@ func (repo *fileSystemRepository) UpdateNode(ctx context.Context, path string, n
 		return fmt.Errorf("failed building path: %w", err)
 	}
 
-	var buf strings.Builder
-
-	if len(node.Meta) > 0 {
-		buf.WriteString("---\n")
-		for k, v := range node.Meta {
-			buf.WriteString(k)
-			buf.WriteString(": ")
-			buf.WriteString(v)
-			buf.WriteString("\n")
+	// Start from the file's current frontmatter so list types, key order and
+	// values the editor didn't touch survive the round trip.
+	var original yaml.MapSlice
+	if data, err := os.ReadFile(absolutePath); err == nil {
+		if fields, _, err := parseFrontmatter(data); err == nil {
+			original = fields
 		}
-		buf.WriteString("---\n")
 	}
 
-	buf.WriteString(node.Content)
-	buf.WriteString("\n")
+	out, err := renderDocument(mergeFrontmatter(original, node.Meta), node.Content)
+	if err != nil {
+		return err
+	}
 
-	return os.WriteFile(absolutePath, []byte(buf.String()), 0644)
+	return os.WriteFile(absolutePath, out, 0644)
 }
 
 func (repo *fileSystemRepository) DeleteNode(ctx context.Context, path string, node models.Node) error {
