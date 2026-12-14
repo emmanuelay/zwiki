@@ -3,6 +3,7 @@ version: 2
 before:
   hooks:
     - go mod tidy
+    - go test ./...
 
 builds:
   - id: zwiki
@@ -49,6 +50,8 @@ brews:
       name: homebrew-tap
     directory: Formula
     homepage: "https://github.com/emmanuelay/zwiki"
-    description: "Personal wiki engine powered by Markdown and Zettelkasten principles"
+    description: "Zettelkasten-style wiki for any folder of markdown"
     license: "MIT"
     download_strategy: CurlDownloadStrategy
+    test: |
+      assert_match "zwiki", shell_output("#{bin}/zwiki version")
