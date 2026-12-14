@@ -3,9 +3,9 @@ root = "."
 [build]
   cmd = "go build -o ./zwiki ./cmd/zwiki"
   bin = "./zwiki"
-  args_bin = ["-path", "./tests", "-port", "1337"]
+  args_bin = ["-port", "1337", "./tests"]
   include_ext = ["go", "html", "css", "js"]
-  exclude_dir = [".git"]
+  exclude_dir = [".git", "tests", "zwiki-site", "tmp"]
   delay = 500
 
 [log]
