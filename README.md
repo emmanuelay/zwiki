@@ -1,5 +1,7 @@
 # zwiki
 
+**A zettelkasten-style wiki for any folder of markdown.**
+
 A small wiki for a folder of markdown files. Point it at any folder (project docs, a notes vault) and browse, search and edit it in the browser. Files stay plain markdown on disk: edit them in zwiki, in your editor, or with git, and zwiki follows along.
 
 ## Features
