@@ -23,8 +23,11 @@ A small wiki for a folder of markdown files. Point it at any folder (project doc
 ## Install
 
 ```sh
+brew trust emmanuelay/tap
 brew install emmanuelay/tap/zwiki
 ```
+
+Homebrew only installs from taps you've marked as trusted; the first line does that once. Update later with `brew upgrade zwiki`.
 
 Or download a binary for macOS, Linux or Windows from [Releases](https://github.com/emmanuelay/zwiki/releases).
 
