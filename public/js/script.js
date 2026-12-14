@@ -24,10 +24,13 @@ function onLoad(event) {
 	document.getElementById("btn-save").addEventListener("click", saveNode);
 	document.getElementById("editor").addEventListener("input", onEditorInput);
 	document.getElementById("btn-darkmode").addEventListener("click", toggleDarkMode);
+	document.getElementById("btn-outline").addEventListener("click", toggleOutline);
+	applyOutlineVisibility();
 	document.getElementById("btn-frontmatter").addEventListener("click", toggleFrontmatter);
 	document.getElementById("btn-add-field").addEventListener("click", () => addFrontmatterRow("", ""));
 	initResizeHandle();
 	initSearch();
+	initTreeKeyboard();
 
 	document.addEventListener("keydown", (e) => {
 		if ((e.metaKey || e.ctrlKey) && e.key === "s") {
@@ -36,6 +39,20 @@ function onLoad(event) {
 			if (!btnSave.classList.contains("hidden") && !btnSave.disabled) {
 				saveNode();
 			}
+		}
+		// ⌘E / Ctrl+E: Edit, or back to View. With unsaved edits it does
+		// nothing, so a stray keystroke never throws work away: save with ⌘S
+		// or click Cancel.
+		if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "e") {
+			e.preventDefault();
+			const btnEdit = document.getElementById("btn-edit");
+			const searchOpen = !document.getElementById("search-backdrop").classList.contains("hidden");
+			if (!currentPath || btnEdit.classList.contains("hidden") || searchOpen) return;
+			if (hasUnsavedChanges()) {
+				btnEdit.animate([{ transform: "translateX(0)" }, { transform: "translateX(-3px)" }, { transform: "translateX(3px)" }, { transform: "translateX(0)" }], { duration: 200 });
+				return;
+			}
+			toggleEditor();
 		}
 	});
 
@@ -54,7 +71,9 @@ function onLoad(event) {
 			const lastPath = localStorage.getItem("currentNode");
 			const hasLastNode = lastPath && nodeIndex.some(n => n.path === lastPath);
 			if (hasLastNode) {
-				loadNode(lastPath);
+				loadNode(lastPath).then(() => {
+					if (location.hash.length > 1) scrollToAnchor(location.hash.slice(1));
+				});
 			} else if (tree.nodes && tree.nodes.length > 0) {
 				loadNode(tree.nodes[0].path);
 			}
@@ -70,7 +89,7 @@ function onEditorInput() {
 	const editor = document.getElementById("editor");
 	const hasChanges = editor.value !== savedContent || getFrontmatterChanged();
 	document.getElementById("btn-save").disabled = !hasChanges;
-	document.getElementById("btn-edit").innerText = hasChanges ? "Cancel" : "View";
+	setEditLabel(hasChanges ? "Cancel" : "View");
 	styleEditButton(hasChanges ? "cancel" : "view");
 	updateOutline(editor.value);
 }
@@ -91,7 +110,7 @@ function toggleEditor() {
 		editorWrapper.classList.remove("hidden");
 		btnSave.classList.remove("hidden");
 		btnSave.disabled = true;
-		btnEdit.innerText = "View";
+		setEditLabel("View");
 		styleEditButton("view");
 		editor.focus();
 	} else {
@@ -100,15 +119,18 @@ function toggleEditor() {
 		renderTags(viewer, currentMeta);
 		const article = document.createElement("div");
 		article.innerHTML = marked.parse(currentContent);
+		assignHeadingIds(article);
+		prepareDiagrams(article);
 		viewer.appendChild(article);
 		hljs.highlightAll();
+		renderDiagrams(article);
 		attachLinkHandlers();
 		updateOutline(currentContent);
 		editorWrapper.classList.add("hidden");
 		resetFrontmatterPanel();
 		btnSave.classList.add("hidden");
 		viewer.classList.remove("hidden");
-		btnEdit.innerText = "Edit";
+		setEditLabel("Edit");
 		styleEditButton("edit");
 	}
 }
@@ -244,17 +266,44 @@ async function refreshTree() {
 	});
 }
 
+// --- Live updates (server-sent events from the file watcher) ---
+
+let serverBootId = null;
+let pendingChangedDocs = new Set();
+
 function connectSSE() {
 	const evtSource = new EventSource('/api/events');
 
-	evtSource.addEventListener('tree-changed', () => {
-		// Skip if we just saved (within 1 second)
-		if (Date.now() - lastSaveTime < 1000) return;
+	// Sent on every (re)connect. A different boot id means zwiki was restarted
+	// (e.g. by air during `make develop`), so reload to pick up the new UI.
+	evtSource.addEventListener('hello', e => {
+		const { boot } = JSON.parse(e.data);
+		if (serverBootId && boot !== serverBootId) {
+			if (hasUnsavedChanges()) {
+				showDiskNotice("zwiki was restarted. Reload the page to get the latest version (your unsaved edits would be lost).",
+					"Reload page", () => location.reload());
+			} else {
+				location.reload();
+			}
+		}
+		serverBootId = boot;
+	});
+
+	evtSource.addEventListener('tree-changed', e => {
+		const { paths } = parseEventData(e);
+		paths.forEach(p => pendingChangedDocs.add(p));
 
 		clearTimeout(sseRefreshTimer);
 		sseRefreshTimer = setTimeout(() => {
-			refreshTreeFromSSE();
+			const changed = pendingChangedDocs;
+			pendingChangedDocs = new Set();
+			refreshTreeFromSSE(changed);
 		}, 200);
+	});
+
+	evtSource.addEventListener('assets-changed', e => {
+		const { paths } = parseEventData(e);
+		refreshAssets(paths);
 	});
 
 	evtSource.onerror = () => {
@@ -262,15 +311,30 @@ function connectSSE() {
 	};
 }
 
-async function refreshTreeFromSSE() {
+function parseEventData(e) {
+	try {
+		const data = JSON.parse(e.data);
+		return { paths: Array.isArray(data.paths) ? data.paths : [] };
+	} catch (_) {
+		return { paths: [] };
+	}
+}
+
+async function refreshTreeFromSSE(changedDocs) {
 	const selectedPath = currentPath;
 
-	await refreshTree();
+	// Our own saves already refresh the tree
+	if (Date.now() - lastSaveTime >= 1000) {
+		await refreshTree();
+	}
 
 	if (selectedPath) {
 		const stillExists = nodeIndex.some(n => n.path === selectedPath);
 		if (stillExists) {
 			revealInTree(selectedPath);
+			if (changedDocs.has(selectedPath)) {
+				await reloadCurrentNodeFromDisk();
+			}
 		} else if (!editing) {
 			document.getElementById("content-title").innerText = "File removed";
 			document.getElementById("viewer").innerHTML =
@@ -282,6 +346,76 @@ async function refreshTreeFromSSE() {
 	fetchAllTags();
 }
 
+function hasUnsavedChanges() {
+	if (!editing) return false;
+	return document.getElementById("editor").value !== savedContent || getFrontmatterChanged();
+}
+
+function sameMeta(a, b) {
+	const ka = Object.keys(a || {}), kb = Object.keys(b || {});
+	return ka.length === kb.length && ka.every(k => String(a[k]) === String((b || {})[k]));
+}
+
+// The open document changed on disk: re-render it, keeping the scroll position.
+// While editing, never overwrite the editor; offer a reload instead.
+async function reloadCurrentNodeFromDisk() {
+	const path = currentPath;
+	const response = await fetch('/api/get?node=' + encodeURIComponent(path));
+	if (!response.ok || path !== currentPath) return;
+	const node = await response.json();
+
+	// Nothing new (typically the echo of our own save)
+	if (node.data.content === savedContent && sameMeta(node.data.meta, savedMeta)) return;
+
+	if (editing) {
+		showDiskNotice("This note was changed outside zwiki.",
+			hasUnsavedChanges() ? "Discard my edits and reload" : "Reload",
+			() => loadNode(path));
+		return;
+	}
+
+	const viewer = document.getElementById("viewer");
+	const scrollTop = viewer.scrollTop;
+	await loadNode(path);
+	viewer.scrollTop = scrollTop;
+}
+
+// Images and other embedded files changed on disk: reload just those elements.
+function refreshAssets(paths) {
+	if (paths.length === 0) return;
+	const changed = new Set(paths);
+	const stamp = Date.now();
+	const viewer = document.getElementById("viewer");
+
+	viewer.querySelectorAll("img[src], source[src], video[src], audio[src], iframe[src], embed[src], object[data]").forEach(el => {
+		const attr = el.tagName === "OBJECT" ? "data" : "src";
+		let url;
+		try { url = new URL(el.getAttribute(attr), location.href); } catch (_) { return; }
+		if (url.origin !== location.origin) return;
+
+		let pathname = url.pathname;
+		try { pathname = decodeURIComponent(pathname); } catch (_) {}
+		if (!changed.has(pathname)) return;
+
+		url.searchParams.set("v", stamp);
+		el.setAttribute(attr, url.pathname + url.search + url.hash);
+	});
+}
+
+function showDiskNotice(text, actionLabel, action) {
+	const notice = document.getElementById("disk-notice");
+	document.getElementById("disk-notice-text").innerText = text;
+	const btn = document.getElementById("disk-notice-action");
+	btn.innerText = actionLabel;
+	btn.onclick = () => { hideDiskNotice(); action(); };
+	document.getElementById("disk-notice-dismiss").onclick = hideDiskNotice;
+	notice.classList.remove("hidden");
+}
+
+function hideDiskNotice() {
+	document.getElementById("disk-notice").classList.add("hidden");
+}
+
 function renderTree(tree) {
 	const rootNode = document.getElementById("tree");
 
@@ -291,6 +425,66 @@ function renderTree(tree) {
 	}
 
 	renderTreeElement(rootNode, tree, "");
+}
+
+function setFolderOpen(checkbox, open) {
+	checkbox.checked = open;
+	const label = checkbox.nextElementSibling;
+	if (label) label.setAttribute("aria-expanded", String(open));
+}
+
+// Keyboard use of the sidebar tree. Tab/Shift+Tab move through the visible
+// rows; Enter or Space opens a note or toggles a folder; arrow keys work like
+// a Finder sidebar (Up/Down move, Right opens a folder, Left closes it or goes
+// to the parent folder).
+function initTreeKeyboard() {
+	const tree = document.getElementById("tree");
+	tree.setAttribute("role", "tree");
+
+	const visibleRows = () => [...tree.querySelectorAll("li > label, li > span[data-path]")]
+		.filter(el => el.offsetParent !== null);
+
+	tree.addEventListener("keydown", e => {
+		const row = e.target.closest("li > label, li > span[data-path]");
+		if (!row || e.metaKey || e.ctrlKey || e.altKey) return;
+		const isFolder = row.tagName === "LABEL";
+		const checkbox = isFolder ? row.previousElementSibling : null;
+
+		switch (e.key) {
+		case "Enter":
+		case " ":
+			e.preventDefault();
+			row.click();
+			break;
+		case "ArrowDown":
+		case "ArrowUp": {
+			e.preventDefault();
+			const rows = visibleRows();
+			const next = rows[rows.indexOf(row) + (e.key === "ArrowDown" ? 1 : -1)];
+			if (next) next.focus();
+			break;
+		}
+		case "ArrowRight":
+			if (!isFolder) break;
+			e.preventDefault();
+			if (!checkbox.checked) setFolderOpen(checkbox, true);
+			else {
+				const first = row.parentElement.querySelector(":scope > ul > li > label, :scope > ul > li > span");
+				if (first) first.focus();
+			}
+			break;
+		case "ArrowLeft": {
+			e.preventDefault();
+			if (isFolder && checkbox.checked) {
+				setFolderOpen(checkbox, false);
+				break;
+			}
+			const parentLabel = row.parentElement.parentElement.closest("li")?.querySelector(":scope > label");
+			if (parentLabel) parentLabel.focus();
+			break;
+		}
+		}
+	});
 }
 
 function renderTreeElement(rootElement, rootFolder, parentPath) {
@@ -306,6 +500,11 @@ function renderTreeElement(rootElement, rootFolder, parentPath) {
 
 		checkbox.type = "checkbox";
 		checkbox.id = "folder:" + folderPath;
+		checkbox.tabIndex = -1;
+		label.tabIndex = 0;
+		label.setAttribute("role", "treeitem");
+		label.setAttribute("aria-expanded", "false");
+		checkbox.addEventListener("change", () => label.setAttribute("aria-expanded", String(checkbox.checked)));
 
 		const folderIcon = document.createElement("span");
 		folderIcon.className = "folder-icon";
@@ -315,7 +514,7 @@ function renderTreeElement(rootElement, rootFolder, parentPath) {
 		// Toggle checkbox on left-click only (no htmlFor, so right-click won't toggle)
 		label.addEventListener("click", function(e) {
 			e.preventDefault();
-			checkbox.checked = !checkbox.checked;
+			setFolderOpen(checkbox, !checkbox.checked);
 		});
 
 		label.addEventListener("contextmenu", function(e) {
@@ -336,8 +535,11 @@ function renderTreeElement(rootElement, rootFolder, parentPath) {
 			const node = rootFolder.nodes[fileIndex];
 			const li = document.createElement("li");
 			const span = document.createElement("span");
-			span.innerText = node.title;
+			span.innerText = treeLabel(node);
+			span.title = node.title;
 			span.setAttribute("data-path", node.path);
+			span.tabIndex = 0;
+			span.setAttribute("role", "treeitem");
 			span.addEventListener("click", function(){
 				document.querySelectorAll(".tree li > span.active").forEach(el => el.classList.remove("active"));
 				span.classList.add("active");
@@ -360,6 +562,7 @@ function renderTreeElement(rootElement, rootFolder, parentPath) {
 }
 
 async function loadNode(path) {
+	hideDiskNotice();
 	const response = await fetch('/api/get?node=' + encodeURIComponent(path));
 	if (!response.ok) {
 		const message = `An error has occured: ${response.status}`;
@@ -371,7 +574,7 @@ async function loadNode(path) {
 	// Update title
 	const titleEl = document.getElementById("content-title");
 	const filename = path.split("/").pop().replace(/\.md$/, "");
-	titleEl.innerText = (node.data.meta && node.data.meta.title) || filename;
+	titleEl.innerText = node.data.title || filename;
 
 	// Store raw content and render
 	currentPath = path;
@@ -389,12 +592,19 @@ async function loadNode(path) {
 	renderTags(viewer, node.data.meta);
 	const article = document.createElement("div");
 	article.innerHTML = marked.parse(currentContent);
+	assignHeadingIds(article);
+	prepareDiagrams(article);
 	viewer.appendChild(article);
 	hljs.highlightAll();
+	renderDiagrams(article);
 	viewer.classList.remove("hidden");
+	// A newly opened note starts at the top. Callers that want another
+	// position (disk reload, #anchor links) scroll after loadNode resolves.
+	viewer.scrollTop = 0;
+	document.getElementById("outline").scrollTop = 0;
 	document.getElementById("editor-wrapper").classList.add("hidden");
 	resetFrontmatterPanel();
-	document.getElementById("btn-edit").innerText = "Edit";
+	setEditLabel("Edit");
 	styleEditButton("edit");
 	document.getElementById("btn-save").classList.add("hidden");
 
@@ -419,7 +629,7 @@ function revealInTree(path) {
 		const parent = el.parentElement?.closest("li");
 		if (parent) {
 			const checkbox = parent.querySelector(":scope > input[type='checkbox']");
-			if (checkbox) checkbox.checked = true;
+			if (checkbox) setFolderOpen(checkbox, true);
 		}
 		el = parent;
 	}
@@ -438,7 +648,7 @@ function updateOutline(markdown) {
 
 	const title = document.createElement("div");
 	title.className = "outline-title";
-	title.innerText = "Outline";
+	title.innerText = "On this page";
 	container.appendChild(title);
 
 	container.appendChild(buildOutlineList(outline));
@@ -448,12 +658,22 @@ function parseOutlineFromMarkdown(markdown) {
 	const flat = [];
 	const lines = markdown.split("\n");
 
+	let fence = null;
 	for (const line of lines) {
+		// Skip fenced code blocks, where "# ..." is a comment, not a heading
+		const fenceMatch = line.match(/^\s{0,3}(`{3,}|~{3,})/);
+		if (fenceMatch) {
+			if (!fence) fence = fenceMatch[1];
+			else if (fenceMatch[1][0] === fence[0] && fenceMatch[1].length >= fence.length) fence = null;
+			continue;
+		}
+		if (fence) continue;
+
 		const match = line.match(/^(#{1,6})\s+(.+)/);
 		if (!match) continue;
 		flat.push({
 			level: match[1].length,
-			text: match[2].trim(),
+			text: headingText(match[2]),
 			children: []
 		});
 	}
@@ -476,6 +696,14 @@ function parseOutlineFromMarkdown(markdown) {
 	}
 
 	return root;
+}
+
+// Plain text of a markdown heading, as it appears once rendered:
+// "`POST /api` **x**" -> "POST /api x". Trailing closing #'s are dropped.
+function headingText(markdown) {
+	const div = document.createElement("div");
+	div.innerHTML = marked.parseInline(markdown.replace(/\s+#+\s*$/, "").trim());
+	return div.textContent.trim();
 }
 
 function buildOutlineList(entries) {
@@ -700,7 +928,7 @@ function searchByTag(tag) {
 	document.getElementById("editor-wrapper").classList.add("hidden");
 	resetFrontmatterPanel();
 	viewer.classList.remove("hidden");
-	document.getElementById("btn-edit").innerText = "Edit";
+	setEditLabel("Edit");
 	styleEditButton("edit");
 	document.getElementById("btn-save").classList.add("hidden");
 	document.getElementById("btn-edit").classList.add("hidden");
@@ -744,16 +972,17 @@ function searchByTag(tag) {
 	viewer.appendChild(list);
 }
 
+// Sets the Edit button's text without dropping its ⌘E hint.
+function setEditLabel(text) {
+	document.querySelector("#btn-edit .btn-label").textContent = text;
+	// ⌘E doesn't discard edits, so don't advertise it on Cancel.
+	document.querySelector("#btn-edit kbd").classList.toggle("hidden", text === "Cancel");
+}
+
 function styleEditButton(mode) {
 	const btn = document.getElementById("btn-edit");
-	btn.classList.remove("bg-blue-600", "hover:bg-blue-700", "text-white", "bg-red-600", "hover:bg-red-700");
-	if (mode === "edit") {
-		btn.classList.add("bg-blue-600", "hover:bg-blue-700", "text-white");
-	} else if (mode === "cancel") {
-		btn.classList.add("bg-red-600", "hover:bg-red-700", "text-white");
-	} else {
-		btn.classList.add("bg-blue-600", "hover:bg-blue-700", "text-white");
-	}
+	btn.classList.toggle("btn-destructive", mode === "cancel");
+	btn.classList.toggle("btn-secondary", mode !== "cancel");
 }
 
 function resetFrontmatterPanel() {
@@ -770,7 +999,7 @@ function toggleFrontmatter() {
 	document.getElementById("icon-fm-open").classList.toggle("hidden", isOpen);
 	document.getElementById("icon-fm-close").classList.toggle("hidden", !isOpen);
 	if (isOpen) {
-		document.getElementById("frontmatter-editor").focus();
+		document.querySelector("#frontmatter-fields input")?.focus();
 	}
 }
 
@@ -792,16 +1021,16 @@ function addFrontmatterRow(key, value) {
 	keyInput.type = "text";
 	keyInput.value = key;
 	keyInput.placeholder = "key";
-	keyInput.className = "w-32 px-2 py-1 text-xs font-mono rounded border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 text-black dark:text-gray-100 outline-none focus:border-blue-500";
+	keyInput.className = "fm-input fm-key";
 
 	const valueInput = document.createElement("input");
 	valueInput.type = "text";
 	valueInput.value = value;
 	valueInput.placeholder = "value";
-	valueInput.className = "flex-1 px-2 py-1 text-xs font-mono rounded border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 text-black dark:text-gray-100 outline-none focus:border-blue-500";
+	valueInput.className = "fm-input fm-value";
 
 	const removeBtn = document.createElement("button");
-	removeBtn.className = "text-gray-400 hover:text-red-500 cursor-pointer flex-none";
+	removeBtn.className = "fm-remove flex-none";
 	removeBtn.title = "Remove field";
 	removeBtn.innerHTML = '<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>';
 	removeBtn.addEventListener("click", () => {
@@ -822,7 +1051,7 @@ function onFrontmatterChange() {
 	const rows = document.getElementById("frontmatter-fields").children;
 	const hasChanges = document.getElementById("editor").value !== savedContent || getFrontmatterChanged();
 	document.getElementById("btn-save").disabled = !hasChanges;
-	document.getElementById("btn-edit").innerText = hasChanges ? "Cancel" : "View";
+	setEditLabel(hasChanges ? "Cancel" : "View");
 	styleEditButton(hasChanges ? "cancel" : "view");
 }
 
@@ -884,6 +1113,23 @@ function applyDarkMode() {
 	document.getElementById("icon-sun").classList.toggle("hidden", !isDark);
 	document.getElementById("icon-moon").classList.toggle("hidden", isDark);
 	syncHljsTheme(isDark);
+	renderDiagrams(document.getElementById("viewer"));
+}
+
+// The outline panel's visibility is a user preference, separate from the
+// "hidden" class that loadNode/tag views use to show or hide it per page.
+function applyOutlineVisibility() {
+	const visible = localStorage.getItem("outlineVisible") !== "false";
+	document.documentElement.classList.toggle("outline-collapsed", !visible);
+	const btn = document.getElementById("btn-outline");
+	btn.setAttribute("aria-pressed", String(visible));
+	btn.title = visible ? "Hide outline" : "Show outline";
+}
+
+function toggleOutline() {
+	const visible = localStorage.getItem("outlineVisible") !== "false";
+	localStorage.setItem("outlineVisible", String(!visible));
+	applyOutlineVisibility();
 }
 
 function toggleSidebar() {
@@ -900,6 +1146,7 @@ function toggleDarkMode() {
 	document.getElementById("icon-sun").classList.toggle("hidden", !isDark);
 	document.getElementById("icon-moon").classList.toggle("hidden", isDark);
 	syncHljsTheme(isDark);
+	renderDiagrams(document.getElementById("viewer"));
 }
 
 function syncHljsTheme(isDark) {
@@ -1083,6 +1330,145 @@ function updateSearchActive(items) {
 	}
 }
 
+// --- Mermaid diagrams ---
+// ```mermaid blocks are rendered to SVG by the server (go-mermaid, pure Go) and
+// shown in an <img>, so nothing inside an SVG can run script. The source is kept
+// on the <figure> so diagrams can be redrawn when the colour scheme changes.
+
+// Swap mermaid code blocks for placeholders. Must run before hljs.highlightAll.
+function prepareDiagrams(root) {
+	root.querySelectorAll("pre > code.language-mermaid").forEach(code => {
+		const figure = document.createElement("figure");
+		figure.className = "diagram";
+		figure.dataset.source = code.textContent;
+		code.parentElement.replaceWith(figure);
+	});
+}
+
+function renderDiagrams(root) {
+	if (!root) return;
+	root.querySelectorAll("figure.diagram").forEach(renderDiagram);
+}
+
+async function renderDiagram(figure) {
+	const theme = document.documentElement.classList.contains("dark") ? "dark" : "light";
+	if (figure.dataset.theme === theme) return;
+	figure.dataset.theme = theme;
+	figure.setAttribute("aria-busy", "true");
+
+	let svgUrl = null, error = null;
+	try {
+		const response = await fetch("/api/diagram?theme=" + theme, {
+			method: "POST",
+			headers: { "Content-Type": "text/plain; charset=utf-8" },
+			body: figure.dataset.source
+		});
+		if (response.ok) {
+			svgUrl = URL.createObjectURL(await response.blob());
+		} else {
+			error = (await response.text()).trim() || `HTTP ${response.status}`;
+		}
+	} catch (err) {
+		error = "Could not reach the zwiki server";
+	}
+
+	// A newer render (e.g. another theme toggle) has taken over
+	if (figure.dataset.theme !== theme) {
+		if (svgUrl) URL.revokeObjectURL(svgUrl);
+		return;
+	}
+	figure.removeAttribute("aria-busy");
+
+	if (figure.dataset.url) URL.revokeObjectURL(figure.dataset.url);
+	delete figure.dataset.url;
+	figure.classList.toggle("diagram-error", !!error);
+
+	if (error) {
+		// Show the source as a normal code block, with the reason underneath
+		const pre = document.createElement("pre");
+		const code = document.createElement("code");
+		code.className = "hljs";
+		code.textContent = figure.dataset.source;
+		pre.appendChild(code);
+		const message = document.createElement("figcaption");
+		message.textContent = "Diagram could not be rendered: " + error;
+		figure.replaceChildren(pre, message);
+		return;
+	}
+
+	figure.dataset.url = svgUrl;
+	const link = document.createElement("a");
+	link.href = svgUrl;
+	link.target = "_blank";
+	link.rel = "noopener";
+	link.title = "Open diagram at full size";
+	const img = document.createElement("img");
+	img.src = svgUrl;
+	img.alt = firstLine(figure.dataset.source) + " diagram";
+	link.appendChild(img);
+	figure.replaceChildren(link);
+}
+
+function firstLine(text) {
+	return (text.trim().split("\n")[0] || "Mermaid").trim();
+}
+
+// Sidebar label: frontmatter title, else filename (see treeLabel in nodes/filesystem.go).
+// Search, tag lists and the header use node.title, which also falls back to the first heading.
+function treeLabel(node) {
+	const metaTitle = node.meta && node.meta.title && node.meta.title.trim();
+	return metaTitle || node.path.split("/").pop().replace(/\.md$/, "");
+}
+
+// GitHub-style heading slug: "1. Syfte och omfattning" -> "1-syfte-och-omfattning"
+function slugify(text) {
+	return text.trim().toLowerCase()
+		.replace(/[^\p{L}\p{N}\s_-]/gu, "")
+		.replace(/\s/g, "-");
+}
+
+// marked v15 no longer emits heading ids, so in-document links like [x](#some-heading) need them added
+function assignHeadingIds(root) {
+	const seen = new Map();
+	root.querySelectorAll("h1, h2, h3, h4, h5, h6").forEach(h => {
+		const base = slugify(h.textContent);
+		const count = seen.get(base) || 0;
+		seen.set(base, count + 1);
+		h.id = count === 0 ? base : `${base}-${count}`;
+	});
+}
+
+function scrollToAnchor(anchor) {
+	let id = anchor;
+	try { id = decodeURIComponent(anchor); } catch (_) {}
+	const viewer = document.getElementById("viewer");
+	const target = viewer.querySelector(`[id="${CSS.escape(id)}"]`)
+		|| viewer.querySelector(`[id="${CSS.escape(slugify(id))}"]`);
+	if (!target) return false;
+	target.scrollIntoView({ behavior: "smooth" });
+	history.replaceState(null, "", "#" + target.id);
+	return true;
+}
+
+// Resolve a markdown link like "other.md", "./sub/x.md#part", "../y.md" or "/adr/z.md"
+// against the folder of the current document, the way GitHub and editors do.
+// Node paths are root-relative with a leading slash, e.g. "/adr/adr.md".
+function resolveDocLink(href, fromPath) {
+	const base = new URL(fromPath || "/", "http://wiki");
+	const url = new URL(href, base);
+	let path = url.pathname;
+	try { path = decodeURIComponent(path); } catch (_) {}
+	const anchor = url.hash.length > 1 ? url.hash.slice(1) : "";
+
+	// Prefer an exact match in the index; fall back to a case-insensitive one
+	if (!nodeIndex.some(n => n.path === path)) {
+		const lower = path.toLowerCase();
+		const match = nodeIndex.find(n => n.path.toLowerCase() === lower);
+		if (match) path = match.path;
+	}
+	return { path, anchor };
+}
+
 function attachLinkHandlers() {
 	const viewer = document.getElementById("viewer");
 	viewer.querySelectorAll("a").forEach(a => {
@@ -1096,10 +1482,21 @@ function attachLinkHandlers() {
 		}
 
 		const href = a.getAttribute("href");
-		if (href && href.endsWith(".md")) {
+		if (href && href.startsWith("#") && href.length > 1) {
 			a.addEventListener("click", e => {
 				e.preventDefault();
-				loadNode(href);
+				scrollToAnchor(href.slice(1));
+			});
+		} else if (href && /\.md(#.*)?$/i.test(href) && !/^[a-z][a-z0-9+.-]*:/i.test(href)) {
+			a.addEventListener("click", e => {
+				e.preventDefault();
+				const { path, anchor } = resolveDocLink(href, currentPath);
+				loadNode(path)
+					.then(() => {
+						if (anchor) scrollToAnchor(anchor);
+						else history.replaceState(null, "", location.pathname);
+					})
+					.catch(err => console.warn("Could not open linked document", href, "->", path, err));
 			});
 		} else if (href && (href.startsWith("http://") || href.startsWith("https://"))) {
 			a.setAttribute("target", "_blank");

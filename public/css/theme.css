@@ -1,0 +1,384 @@
+/* ==========================================================================
+   Theme tokens — modelled on macOS system colours (Apple HIG semantic colours).
+   Everything else in the UI should use these variables, not raw colours.
+   ========================================================================== */
+
+:root {
+	color-scheme: light;
+
+	/* Accent: the user's macOS accent colour where the browser exposes it
+	   (Safari, Firefox), otherwise systemBlue. */
+	--accent: #007aff;
+	--accent-text: #ffffff;
+
+	/* Backgrounds */
+	--bg: #ffffff;                      /* windowBackground / textBackground */
+	--bg-sidebar: #f5f5f7;              /* sidebar (non-vibrant approximation) */
+	--bg-toolbar: rgba(255, 255, 255, 0.82);
+	--bg-elevated: rgba(255, 255, 255, 0.86); /* menus, popovers, Spotlight-style panels */
+
+	/* Text (label, secondaryLabel, tertiaryLabel, quaternaryLabel) */
+	--label: rgba(0, 0, 0, 0.85);
+	--label-2: rgba(0, 0, 0, 0.55);
+	--label-3: rgba(0, 0, 0, 0.3);
+	--label-4: rgba(0, 0, 0, 0.12);
+
+	/* Lines and fills */
+	--separator: rgba(0, 0, 0, 0.1);
+	--fill: rgba(0, 0, 0, 0.05);        /* hover, inline code, controls */
+	--fill-2: rgba(0, 0, 0, 0.08);      /* pressed / selected (inactive) */
+	--fill-subtle: rgba(0, 0, 0, 0.025);/* alternating rows */
+
+	/* System colours */
+	--red: #ff3b30;
+	--orange: #ff9500;
+	--yellow: #ffcc00;
+	--green: #34c759;
+	--purple: #af52de;
+
+	/* Derived */
+	--accent-tint: color-mix(in srgb, var(--accent) 14%, transparent);
+	--accent-tint-strong: color-mix(in srgb, var(--accent) 24%, transparent);
+	--focus-ring: 0 0 0 3px color-mix(in srgb, var(--accent) 35%, transparent);
+	--shadow-popover: 0 0 0 0.5px rgba(0, 0, 0, 0.12), 0 10px 30px rgba(0, 0, 0, 0.16);
+
+	/* Type */
+	--font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", system-ui, sans-serif;
+	--font-display: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Helvetica Neue", system-ui, sans-serif;
+	--font-mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Monaco, monospace;
+
+	--radius-sm: 4px;
+	--radius: 6px;
+	--radius-lg: 10px;
+}
+
+:root.dark {
+	color-scheme: dark;
+
+	--accent: #0a84ff;
+
+	--bg: #1e1e1e;
+	--bg-sidebar: #262626;
+	--bg-toolbar: rgba(30, 30, 30, 0.82);
+	--bg-elevated: rgba(44, 44, 46, 0.86);
+
+	--label: rgba(255, 255, 255, 0.85);
+	--label-2: rgba(255, 255, 255, 0.55);
+	--label-3: rgba(255, 255, 255, 0.28);
+	--label-4: rgba(255, 255, 255, 0.12);
+
+	--separator: rgba(255, 255, 255, 0.1);
+	--fill: rgba(255, 255, 255, 0.06);
+	--fill-2: rgba(255, 255, 255, 0.1);
+	--fill-subtle: rgba(255, 255, 255, 0.025);
+
+	--red: #ff453a;
+	--orange: #ff9f0a;
+	--yellow: #ffd60a;
+	--green: #30d158;
+	--purple: #bf5af2;
+
+	--shadow-popover: 0 0 0 0.5px rgba(255, 255, 255, 0.12), 0 10px 30px rgba(0, 0, 0, 0.5);
+}
+
+@supports (color: AccentColor) {
+	:root,
+	:root.dark {
+		--accent: AccentColor;
+		--accent-text: AccentColorText;
+	}
+}
+
+/* ==========================================================================
+   Base
+   ========================================================================== */
+
+html,
+body {
+	font-family: var(--font);
+	background: var(--bg);
+	color: var(--label);
+	-webkit-font-smoothing: antialiased;
+	-moz-osx-font-smoothing: grayscale;
+}
+
+::selection {
+	background: var(--accent-tint-strong);
+}
+
+/* ==========================================================================
+   Window chrome
+   ========================================================================== */
+
+#toc {
+	background: var(--bg-sidebar);
+	border-right: 1px solid var(--separator);
+}
+
+.sidebar-header {
+	background: var(--bg-sidebar);
+}
+
+.app-title {
+	font-family: var(--font-display);
+	font-size: 0.8125rem;
+	font-weight: 600;
+	letter-spacing: -0.01em;
+	color: var(--label);
+}
+
+#content {
+	background: var(--bg);
+}
+
+.toolbar {
+	background: var(--bg-toolbar);
+	backdrop-filter: saturate(180%) blur(20px);
+	-webkit-backdrop-filter: saturate(180%) blur(20px);
+	border-bottom: 1px solid var(--separator);
+}
+
+#content-title {
+	font-family: var(--font-display);
+	font-size: 0.8125rem;
+	font-weight: 600;
+	color: var(--label);
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+#resize-handle:hover {
+	background: var(--accent-tint);
+}
+
+#resize-handle:active {
+	background: var(--accent-tint-strong);
+}
+
+#sidebar-backdrop {
+	background: rgba(0, 0, 0, 0.3);
+}
+
+/* ==========================================================================
+   Buttons — macOS push buttons and toolbar icon buttons
+   ========================================================================== */
+
+.btn {
+	display: inline-flex;
+	align-items: center;
+	gap: 0.375rem;
+	height: 1.75rem;
+	padding: 0 0.75rem;
+	border-radius: var(--radius);
+	font-family: var(--font);
+	font-size: 0.8125rem;
+	font-weight: 500;
+	line-height: 1;
+	cursor: pointer;
+	border: none;
+	transition: background-color 0.12s ease, filter 0.12s ease, color 0.12s ease;
+}
+
+.btn:focus-visible,
+.icon-btn:focus-visible {
+	outline: none;
+	box-shadow: var(--focus-ring);
+}
+
+.btn:disabled {
+	opacity: 0.4;
+	cursor: default;
+}
+
+.btn-primary {
+	background: var(--accent);
+	color: var(--accent-text);
+	box-shadow: 0 0.5px 1px rgba(0, 0, 0, 0.15);
+}
+
+.btn-primary:not(:disabled):hover {
+	filter: brightness(1.08);
+}
+
+.btn-primary:not(:disabled):active {
+	filter: brightness(0.92);
+}
+
+.btn-secondary {
+	background: var(--fill-2);
+	color: var(--label);
+}
+
+.btn-secondary:not(:disabled):hover {
+	background: color-mix(in srgb, var(--label) 14%, transparent);
+}
+
+.btn-destructive {
+	background: color-mix(in srgb, var(--red) 14%, transparent);
+	color: var(--red);
+}
+
+.btn-destructive:not(:disabled):hover {
+	background: color-mix(in srgb, var(--red) 22%, transparent);
+}
+
+.btn kbd {
+	font-family: var(--font);
+	font-size: 0.6875rem;
+	font-weight: 500;
+	opacity: 0.7;
+}
+
+.icon-btn {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 1.75rem;
+	height: 1.75rem;
+	border-radius: var(--radius);
+	color: var(--label-2);
+	background: transparent;
+	border: none;
+	cursor: pointer;
+	transition: background-color 0.12s ease, color 0.12s ease;
+}
+
+.icon-btn:hover {
+	background: var(--fill);
+	color: var(--label);
+}
+
+.icon-btn[aria-pressed="true"] {
+	color: var(--accent);
+}
+
+/* ==========================================================================
+   Disk-change notice
+   ========================================================================== */
+
+#disk-notice {
+	background: color-mix(in srgb, var(--yellow) 16%, var(--bg));
+	border-bottom: 1px solid color-mix(in srgb, var(--yellow) 40%, transparent);
+	color: var(--label);
+	font-size: 0.8125rem;
+}
+
+/* ==========================================================================
+   Editor & frontmatter
+   ========================================================================== */
+
+#editor {
+	background: var(--bg);
+	color: var(--label);
+	caret-color: var(--accent);
+	font-family: var(--font-mono);
+	font-size: 0.8125rem;
+	line-height: 1.7;
+}
+
+#frontmatter-panel {
+	background: var(--bg-sidebar);
+	border-bottom: 1px solid var(--separator);
+}
+
+.section-label {
+	font-size: 0.6875rem;
+	font-weight: 600;
+	color: var(--label-3);
+}
+
+.fm-input {
+	padding: 0.25rem 0.5rem;
+	font-family: var(--font-mono);
+	font-size: 0.75rem;
+	border-radius: var(--radius-sm);
+	border: 1px solid var(--separator);
+	background: var(--bg);
+	color: var(--label);
+	outline: none;
+	transition: box-shadow 0.12s ease, border-color 0.12s ease;
+}
+
+.fm-input:focus {
+	border-color: var(--accent);
+	box-shadow: var(--focus-ring);
+}
+
+.fm-key {
+	width: 8rem;
+}
+
+.fm-value {
+	flex: 1 1 auto;
+}
+
+.fm-remove,
+.text-btn {
+	color: var(--label-3);
+	background: none;
+	border: none;
+	cursor: pointer;
+	transition: color 0.12s ease;
+}
+
+.fm-remove:hover {
+	color: var(--red);
+}
+
+.text-btn {
+	font-size: 0.75rem;
+	color: var(--label-2);
+}
+
+.text-btn:hover {
+	color: var(--accent);
+}
+
+/* ==========================================================================
+   Search (Spotlight-style panel)
+   ========================================================================== */
+
+#search-backdrop {
+	background: rgba(0, 0, 0, 0.18);
+}
+
+#search-modal {
+	background: var(--bg-elevated);
+	backdrop-filter: saturate(180%) blur(30px);
+	-webkit-backdrop-filter: saturate(180%) blur(30px);
+	border-radius: 12px;
+	box-shadow: var(--shadow-popover);
+	overflow: hidden;
+}
+
+.search-field {
+	border-bottom: 1px solid var(--separator);
+	color: var(--label-2);
+}
+
+#search-input {
+	font-family: var(--font);
+	font-size: 1.125rem;
+	color: var(--label);
+	background: transparent;
+	border: 0;
+	outline: none;
+}
+
+#search-input::placeholder {
+	color: var(--label-3);
+}
+
+.search-field kbd {
+	font-family: var(--font);
+	font-size: 0.625rem;
+	color: var(--label-3);
+	border: 1px solid var(--separator);
+	border-radius: var(--radius-sm);
+	padding: 0.125rem 0.375rem;
+}
+
+#search-facets {
+	border-bottom: 1px solid var(--separator);
+}
