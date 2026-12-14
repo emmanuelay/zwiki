@@ -122,8 +122,8 @@ func TestCreateFromTemplate(t *testing.T) {
 
 func TestMoveAndDeleteFolder(t *testing.T) {
 	w, dir := open(t, config.Config{}, map[string]string{"a.md": "# A", "f/b.md": "# B"})
-	if p, err := w.Move("/a.md", "/f/renamed"); err != nil || p != "/f/renamed.md" {
-		t.Fatalf("move note = %q %v", p, err)
+	if m, err := w.Move("/a.md", "/f/renamed"); err != nil || m.Path != "/f/renamed.md" {
+		t.Fatalf("move note = %+v %v", m, err)
 	}
 	if _, err := w.Move("/f", "/g"); err != nil {
 		t.Fatal(err)

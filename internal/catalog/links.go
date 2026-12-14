@@ -155,4 +155,3 @@ func (c *Catalog) sorted() []*Entry {
 	sort.Slice(out, func(i, j int) bool { return out[i].Path < out[j].Path })
 	return out
 }
-

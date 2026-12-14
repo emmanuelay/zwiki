@@ -87,7 +87,7 @@ func (w *Wiki) FS() fs.FS { return w.vault.FS() }
 // Ignored reports whether a wiki-relative path is hidden.
 func (w *Wiki) Ignored(rel string, isDir bool) bool { return w.vault.Ignored(rel, isDir) }
 
-func (w *Wiki) Subscribe() chan Event   { return w.events.Subscribe() }
+func (w *Wiki) Subscribe() chan Event    { return w.events.Subscribe() }
 func (w *Wiki) Unsubscribe(c chan Event) { w.events.Unsubscribe(c) }
 
 func document(e catalog.Entry) search.Document {
@@ -310,14 +310,24 @@ func (w *Wiki) Delete(p string) error {
 	return nil
 }
 
-// Move renames or moves a note or folder. It never overwrites.
-func (w *Wiki) Move(from, to string) (string, error) {
+// Moved is the result of a move.
+type Moved struct {
+	// Path is where the note or folder is now.
+	Path string `json:"path"`
+	// Updated lists the notes whose links were rewritten to follow the move.
+	Updated []string `json:"updated"`
+}
+
+// Move renames or moves a note or a folder; it never overwrites. Relative
+// links the move would break, to the moved files and from moved notes, are
+// rewritten to match.
+func (w *Wiki) Move(from, to string) (Moved, error) {
 	if w.Config.ReadOnly {
-		return "", ErrReadOnly
+		return Moved{}, ErrReadOnly
 	}
 	src, err := w.vault.Clean(from)
 	if err != nil {
-		return "", ErrInvalid
+		return Moved{}, ErrInvalid
 	}
 	isNote := !w.catalog.IsFolder(src)
 	if isNote && !strings.EqualFold(path.Ext(to), ".md") {
@@ -325,17 +335,29 @@ func (w *Wiki) Move(from, to string) (string, error) {
 	}
 	dst, err := w.vault.Clean(to)
 	if err != nil {
-		return "", ErrInvalid
+		return Moved{}, ErrInvalid
 	}
+	before := w.notePathsNow()
 	if err := w.vault.Move(src, dst); err != nil {
-		return "", mapErr(err)
+		return Moved{}, mapErr(err)
 	}
+	updated := w.relink(src, dst, before)
 	if isNote {
-		w.afterWrite(src, dst)
+		w.afterWrite(append([]string{src, dst}, updated...)...)
 	} else {
 		w.Sync()
 	}
-	return "/" + dst, nil
+	return Moved{Path: "/" + dst, Updated: apiPaths(updated)}, nil
+}
+
+// notePathsNow lists every note in the catalog.
+func (w *Wiki) notePathsNow() []string {
+	notes := w.catalog.Notes()
+	out := make([]string, len(notes))
+	for i, e := range notes {
+		out[i] = e.Path
+	}
+	return out
 }
 
 // CreateFolder makes a folder (and any missing parents).

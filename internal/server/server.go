@@ -157,12 +157,12 @@ func (s *Server) move(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, &body) {
 		return
 	}
-	p, err := s.wiki.Move(body.From, body.To)
+	moved, err := s.wiki.Move(body.From, body.To)
 	if err != nil {
 		writeWikiError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]string{"path": p})
+	writeJSON(w, http.StatusOK, moved)
 }
 
 func (s *Server) createFolder(w http.ResponseWriter, r *http.Request) {
