@@ -3,8 +3,11 @@ package server
 import (
 	"encoding/json"
 	"fmt"
+	"io/fs"
 	"log"
 	"net/http"
+	"os"
+	"path"
 	"sort"
 	"strings"
 	"time"
@@ -20,14 +23,18 @@ import (
 
 type Api struct {
 	port    int
+	root    string
+	bootID  string
 	repo    nodes.Repository
 	search  *search.Index
 	watcher *watcher.Watcher
 }
 
-func NewApi(port int, repo nodes.Repository, searchIndex *search.Index, w *watcher.Watcher) *Api {
+func NewApi(port int, root string, repo nodes.Repository, searchIndex *search.Index, w *watcher.Watcher) *Api {
 	return &Api{
 		port:    port,
+		root:    root,
+		bootID:  fmt.Sprintf("%x", time.Now().UnixNano()),
 		repo:    repo,
 		search:  searchIndex,
 		watcher: w,
@@ -35,9 +42,6 @@ func NewApi(port int, repo nodes.Repository, searchIndex *search.Index, w *watch
 }
 
 func (api *Api) Serve() {
-	var staticFS = http.FS(assets.Public)
-	fs := http.FileServer(staticFS)
-
 	r := chi.NewRouter()
 	r.Use(middleware.Logger)
 	r.Use(middleware.RequestID)
@@ -58,6 +62,7 @@ func (api *Api) Serve() {
 			gr.Delete("/delete", api.DeleteNode)
 			gr.Get("/search", api.Search)
 			gr.Get("/tags", api.GetTags)
+			gr.Post("/diagram", api.RenderDiagramHandler)
 			gr.Put("/rename", api.RenameNode)
 			gr.Post("/create-folder", api.CreateFolder)
 			gr.Delete("/folder", api.DeleteFolder)
@@ -65,12 +70,49 @@ func (api *Api) Serve() {
 		})
 	})
 
-	r.Handle("/*", fs)
+	r.Handle("/*", StaticHandler(assets.Public, os.DirFS(api.root)))
 
 	fmt.Printf("Listning on http://localhost:%d ... \n", api.port)
 	if err := http.ListenAndServe(fmt.Sprintf(":%d", api.port), r); err != nil {
 		log.Fatal(err)
 	}
+}
+
+// StaticHandler serves the embedded web UI, falling back to files in the wiki
+// root so documents can reference assets with root-relative paths such as
+// <img src="/assets/diagram.svg">. The UI wins when a path exists in both.
+// From the wiki, only regular files are served: no directory listings and
+// nothing under a dot-prefixed path (.git, .env, ...).
+func StaticHandler(ui fs.FS, wiki fs.FS) http.Handler {
+	uiServer := http.FileServer(http.FS(ui))
+	wikiServer := http.FileServer(http.FS(wiki))
+
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		name := strings.TrimPrefix(path.Clean("/"+r.URL.Path), "/")
+		if name == "" {
+			uiServer.ServeHTTP(w, r)
+			return
+		}
+
+		if info, err := fs.Stat(ui, name); err == nil && !info.IsDir() {
+			uiServer.ServeHTTP(w, r)
+			return
+		}
+
+		for _, part := range strings.Split(name, "/") {
+			if strings.HasPrefix(part, ".") {
+				http.NotFound(w, r)
+				return
+			}
+		}
+
+		if info, err := fs.Stat(wiki, name); err == nil && info.Mode().IsRegular() {
+			wikiServer.ServeHTTP(w, r)
+			return
+		}
+
+		uiServer.ServeHTTP(w, r)
+	})
 }
 
 func (a *Api) GetAll(w http.ResponseWriter, r *http.Request) {
@@ -356,9 +398,15 @@ func (a *Api) SSEHandler(w http.ResponseWriter, r *http.Request) {
 	ch := a.watcher.Subscribe()
 	defer a.watcher.Unsubscribe(ch)
 
-	// Send initial keepalive
-	fmt.Fprintf(w, ": keepalive\n\n")
+	// Tell the client which server instance it's talking to. When zwiki is
+	// restarted (e.g. by air during `make develop`) the browser reconnects,
+	// sees a new boot id and reloads the page to pick up the new UI.
+	fmt.Fprintf(w, "event: hello\ndata: {\"boot\":%q}\n\n", a.bootID)
 	flusher.Flush()
+
+	// Comment lines keep proxies and the browser from timing out an idle stream
+	keepalive := time.NewTicker(30 * time.Second)
+	defer keepalive.Stop()
 
 	for {
 		select {
@@ -366,7 +414,14 @@ func (a *Api) SSEHandler(w http.ResponseWriter, r *http.Request) {
 			if !ok {
 				return
 			}
-			fmt.Fprintf(w, "event: %s\ndata: {\"ts\":%d}\n\n", event, time.Now().Unix())
+			data, err := json.Marshal(event)
+			if err != nil {
+				continue
+			}
+			fmt.Fprintf(w, "event: %s\ndata: %s\n\n", event.Type, data)
+			flusher.Flush()
+		case <-keepalive.C:
+			fmt.Fprintf(w, ": keepalive\n\n")
 			flusher.Flush()
 		case <-r.Context().Done():
 			return

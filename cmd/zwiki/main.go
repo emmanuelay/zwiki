@@ -51,6 +51,6 @@ func main() {
 	}
 	defer w.Close()
 
-	api := server.NewApi(port, fsRepo, searchIndex, w)
+	api := server.NewApi(port, path, fsRepo, searchIndex, w)
 	api.Serve()
 }
