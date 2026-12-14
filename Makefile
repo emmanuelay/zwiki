@@ -1,4 +1,5 @@
 BINARY_NAME=zwiki
+INSTALL_DIR ?= $(HOME)/.local/bin
 
 .DEFAULT_GOAL := help
 
@@ -7,6 +8,14 @@ help: ## Show available commands
 
 build: ## Build the binary
 	go build -o $(BINARY_NAME) ./cmd/zwiki
+
+install: build ## Build and symlink the binary into $(INSTALL_DIR) (default ~/.local/bin)
+	@mkdir -p $(INSTALL_DIR)
+	ln -sfn $(CURDIR)/$(BINARY_NAME) $(INSTALL_DIR)/$(BINARY_NAME)
+	@echo "Installed: $(INSTALL_DIR)/$(BINARY_NAME) -> $(CURDIR)/$(BINARY_NAME)"
+
+uninstall: ## Remove the symlink from $(INSTALL_DIR)
+	rm -f $(INSTALL_DIR)/$(BINARY_NAME)
 
 run: build ## Build and run the server
 	./$(BINARY_NAME) -path ./tests -port 1337
