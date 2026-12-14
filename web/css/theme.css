@@ -382,3 +382,70 @@ body {
 #search-facets {
 	border-bottom: 1px solid var(--separator);
 }
+
+/* ==========================================================================
+   Dialogs (prompts and confirmations)
+   ========================================================================== */
+
+.dialog {
+	width: min(24rem, calc(100vw - 2rem));
+	padding: 1.25rem;
+	border: 0;
+	border-radius: 12px;
+	background: var(--bg-elevated);
+	color: var(--label);
+	box-shadow: var(--shadow-popover);
+	-webkit-backdrop-filter: saturate(180%) blur(30px);
+	backdrop-filter: saturate(180%) blur(30px);
+}
+
+.dialog::backdrop { background: rgba(0, 0, 0, 0.18); }
+
+.dialog-title {
+	font-family: var(--font-display);
+	font-size: 0.9375rem;
+	font-weight: 600;
+	margin-bottom: 0.375rem;
+}
+
+.dialog-message {
+	font-size: 0.8125rem;
+	color: var(--label-2);
+	margin-bottom: 0.75rem;
+}
+
+.dialog-input {
+	width: 100%;
+	margin: 0.25rem 0 0.75rem;
+	padding: 0.375rem 0.5rem;
+	font-size: 0.8125rem;
+	border-radius: var(--radius-sm);
+	border: 1px solid var(--separator);
+	background: var(--bg);
+	color: var(--label);
+	outline: none;
+}
+
+.dialog-input:focus { border-color: var(--accent); box-shadow: var(--focus-ring); }
+
+.dialog-buttons {
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: flex-end;
+	gap: 0.5rem;
+	margin-top: 0.75rem;
+}
+
+/* Search result paths */
+#search-results .search-item-path {
+	font-family: var(--font-mono);
+	font-size: 0.6875rem;
+	color: var(--label-3);
+}
+
+#search-results .search-item.active .search-item-path { color: var(--accent-text); opacity: 0.8; }
+
+/* Read-only wikis hide editing affordances */
+:root.read-only #btn-edit,
+:root.read-only #btn-save,
+:root.read-only #btn-new { display: none !important; }

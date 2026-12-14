@@ -282,13 +282,49 @@
 	margin: 1rem 0;
 }
 
-/* Search results */
+/* Lists of notes (tag view, broken links) */
 
-#viewer .search-result-tags {
+#viewer .note-list { list-style: none; padding-left: 0; }
+
+#viewer .note-list li {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: baseline;
+	gap: 0.125rem 0.625rem;
+	padding: 0.375rem 0;
+	border-bottom: 1px solid var(--separator);
+}
+
+#viewer .note-list-tags {
 	font-size: 0.75rem;
 	color: var(--label-3);
-	margin-left: 0.625rem;
 }
+
+#viewer .note-list-path {
+	flex-basis: 100%;
+	font-family: var(--font-mono);
+	font-size: 0.6875rem;
+	color: var(--label-3);
+}
+
+#viewer .view-message { color: var(--label-2); }
+
+#viewer .parse-warning {
+	font-size: 0.8125rem;
+	color: var(--label-2);
+	background: color-mix(in srgb, var(--yellow) 14%, transparent);
+	border-radius: var(--radius);
+	padding: 0.5rem 0.75rem;
+	margin-bottom: 1rem;
+}
+
+/* Links to notes that don't exist yet */
+#viewer a.broken-link {
+	color: var(--red);
+	text-decoration-style: dashed;
+}
+
+#viewer a.broken-link:hover { text-decoration-style: solid; }
 
 /* ==========================================================================
    Outline (right-hand panel)
@@ -299,6 +335,8 @@
 	border-left: 1px solid var(--separator);
 	font-size: 0.75rem;
 }
+
+#outline .backlinks-title { margin-top: 1.5rem; }
 
 #outline .outline-title {
 	font-size: 0.6875rem;
@@ -365,6 +403,23 @@
 
 .tag-chip:hover {
 	background-color: var(--accent-tint-strong);
+}
+
+.tag-bar {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 0.375rem;
+	margin-bottom: 1rem;
+}
+
+.tag-chip-text,
+.tag-chip-remove {
+	background: none;
+	border: 0;
+	padding: 0;
+	color: inherit;
+	font: inherit;
 }
 
 .tag-chip-text {
