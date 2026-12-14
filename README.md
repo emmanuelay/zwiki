@@ -21,6 +21,14 @@ A small wiki for a folder of markdown files. Point it at any folder (project doc
 ## Install
 
 ```sh
+brew install emmanuelay/tap/zwiki
+```
+
+Or download a binary for macOS, Linux or Windows from [Releases](https://github.com/emmanuelay/zwiki/releases).
+
+From source:
+
+```sh
 make install          # builds ./zwiki and symlinks it into ~/.local/bin
 ```
 
