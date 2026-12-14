@@ -53,3 +53,11 @@ export function shake(node) {
 	node.animate([{ transform: "translateX(0)" }, { transform: "translateX(-3px)" },
 		{ transform: "translateX(3px)" }, { transform: "translateX(0)" }], { duration: 200 });
 }
+
+// A short message at the bottom of the window that goes away by itself.
+export function toast(text) {
+	const node = el("div", { className: "toast", role: "status" }, text);
+	document.body.append(node);
+	setTimeout(() => node.classList.add("toast-out"), 2600);
+	setTimeout(() => node.remove(), 3000);
+}

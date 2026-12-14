@@ -1,0 +1,19 @@
+{
+  "private": true,
+  "description": "Builds web/vendor/codemirror/codemirror.js (committed; node_modules is not). Run: make vendor-codemirror",
+  "scripts": {
+    "build": "esbuild entry.js --bundle --format=esm --minify --legal-comments=eof --target=es2022 --outfile=../../web/vendor/codemirror/codemirror.js"
+  },
+  "devDependencies": {
+    "@codemirror/autocomplete": "^6",
+    "@codemirror/commands": "^6",
+    "@codemirror/lang-markdown": "^6",
+    "@codemirror/language": "^6",
+    "@codemirror/lint": "^6",
+    "@codemirror/search": "^6",
+    "@codemirror/state": "^6",
+    "@codemirror/view": "^6",
+    "@lezer/highlight": "^1",
+    "esbuild": "^0"
+  }
+}

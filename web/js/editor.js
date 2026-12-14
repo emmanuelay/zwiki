@@ -1,5 +1,5 @@
-// Editing: the markdown textarea, the frontmatter fields, saving (with
-// conflict detection) and the Edit / View / Cancel button.
+// Editing: the markdown editor (markdown-editor.js), the frontmatter fields,
+// saving (with conflict detection) and the Edit / View / Cancel button.
 
 import { api, ApiError } from "./api.js";
 import { state, markWrite } from "./state.js";
@@ -8,12 +8,35 @@ import { renderPage, renderOutline, openNote } from "./viewer.js";
 import { choose, confirmAction, tell } from "./dialog.js";
 import { loadTags } from "./tags.js";
 import { refreshTree } from "./tree.js";
+import { createEditor } from "./markdown-editor.js";
+import { headingsInText } from "./linking.js";
 
-const editor = () => $("#editor");
+let md = null;
+
+// The editor is made the first time it's needed
+function editor() {
+	if (!md) {
+		md = createEditor($("#editor"), {
+			onChange: () => {
+				onChange();
+				clearTimeout(outlineTimer);
+				outlineTimer = setTimeout(editorOutline, 250);
+			},
+			onFollow: followLink,
+			onCreated: () => refreshTree(),
+		});
+	}
+	return md;
+}
+
+// The text being edited (for saving it elsewhere when the note disappears)
+export function editorText() {
+	return md ? md.getText() : "";
+}
 
 export function hasUnsavedChanges() {
 	if (state.editing) {
-		return editor().value !== state.page.content || frontmatterChanged();
+		return editor().getText() !== state.page.content || frontmatterChanged();
 	}
 	return state.metaDraft !== null;
 }
@@ -37,7 +60,7 @@ export function startEditing() {
 	if (!state.page || state.config.readOnly || state.editing) return;
 	state.editing = true;
 	const meta = state.metaDraft || state.page.meta;
-	editor().value = state.page.content;
+	editor().setText(state.page.content);
 	$("#frontmatter-fields").replaceChildren(...Object.entries(meta).map(([k, v]) => fieldRow(k, v)));
 	show($("#viewer"), false);
 	show($("#editor-wrapper"));
@@ -46,9 +69,19 @@ export function startEditing() {
 	save.disabled = state.metaDraft === null;
 	setEditButton("view");
 	editorOutline();
+	editor().view.requestMeasure();
 	editor().focus();
-	editor().setSelectionRange(0, 0);
-	editor().scrollTop = 0;
+}
+
+// ⌘-click on a link while editing: another note opens (after asking about
+// unsaved edits); a heading in this note moves the cursor there.
+async function followLink(path, fragment) {
+	if (path === state.page?.path) {
+		const h = headingsInText(editor().getText()).find(h => h.id === fragment);
+		if (h) editor().goTo(h.offset);
+		return;
+	}
+	await openNote(path, { anchor: fragment || undefined });
 }
 
 export function stopEditing() {
@@ -96,7 +129,7 @@ export async function save() {
 	const btn = $("#btn-save");
 	if (btn.classList.contains("hidden") || btn.disabled) return;
 
-	const content = state.editing ? editor().value : state.page.content;
+	const content = state.editing ? editor().getText() : state.page.content;
 	const meta = state.editing ? collectFrontmatter() : (state.metaDraft || state.page.meta);
 	await write(content, meta, state.page.version);
 }
@@ -202,38 +235,11 @@ function closeFrontmatter() {
 let outlineTimer = null;
 
 function editorOutline() {
-	const text = editor().value;
-	const headings = [];
-	let fence = null;
-	let offset = 0;
-	for (const line of text.split("\n")) {
-		const f = line.match(/^\s{0,3}(`{3,}|~{3,})/);
-		if (f) {
-			if (!fence) fence = f[1];
-			else if (f[1][0] === fence[0] && f[1].length >= fence.length) fence = null;
-		} else if (!fence) {
-			const m = line.match(/^ {0,3}(#{1,6})\s+(.+?)(?:\s+#+)?\s*$/);
-			if (m) headings.push({ level: m[1].length, text: m[2].replace(/[*_`]/g, ""), id: "", offset });
-		}
-		offset += line.length + 1;
-	}
-	renderOutline(headings, [], entry => {
-		const ed = editor();
-		ed.focus();
-		ed.setSelectionRange(entry.offset, entry.offset);
-		// Scroll the line into view: measure with a throwaway selection
-		const before = ed.value.slice(0, entry.offset).split("\n").length - 1;
-		const lineHeight = parseFloat(getComputedStyle(ed).lineHeight) || 20;
-		ed.scrollTop = Math.max(0, before * lineHeight - 40);
-	});
+	const headings = headingsInText(editor().getText());
+	renderOutline(headings, [], entry => editor().goTo(entry.offset));
 }
 
 export function initEditor() {
-	editor().addEventListener("input", () => {
-		onChange();
-		clearTimeout(outlineTimer);
-		outlineTimer = setTimeout(editorOutline, 250);
-	});
 	$("#btn-edit").addEventListener("click", () => toggleEditing());
 	$("#btn-save").addEventListener("click", save);
 	$("#btn-frontmatter").addEventListener("click", toggleFrontmatter);

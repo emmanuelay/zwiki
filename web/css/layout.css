@@ -94,14 +94,8 @@ body.resizing { cursor: col-resize; user-select: none; }
 #frontmatter-fields { display: flex; flex-direction: column; gap: 0.5rem; margin: 0.5rem 0; }
 .fm-row { display: flex; align-items: center; gap: 0.5rem; }
 #btn-add-field { display: inline-flex; align-items: center; gap: 0.25rem; padding: 0; }
-#editor {
-	flex: 1 1 auto;
-	border: 0;
-	outline: none;
-	resize: none;
-	padding: clamp(1rem, 4vw, 3rem);
-	padding-right: 3.5rem;
-}
+/* CodeMirror draws its own padding and colours (markdown-editor.js) */
+#editor { flex: 1 1 auto; min-height: 0; overflow: hidden; }
 #btn-frontmatter { position: absolute; top: 0.5rem; right: 0.75rem; }
 
 #outline { flex: none; width: 14rem; padding: 1.5rem 1.25rem; overflow-y: auto; }

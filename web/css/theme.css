@@ -268,15 +268,6 @@ body {
    Editor & frontmatter
    ========================================================================== */
 
-#editor {
-	background: var(--bg);
-	color: var(--label);
-	caret-color: var(--accent);
-	font-family: var(--font-mono);
-	font-size: 0.8125rem;
-	line-height: 1.7;
-}
-
 #frontmatter-panel {
 	background: var(--bg-sidebar);
 	border-bottom: 1px solid var(--separator);
@@ -449,3 +440,24 @@ body {
 :root.read-only #btn-edit,
 :root.read-only #btn-save,
 :root.read-only #btn-new { display: none !important; }
+
+/* --- Toast --- */
+
+.toast {
+	position: fixed;
+	left: 50%;
+	bottom: 1.5rem;
+	transform: translateX(-50%);
+	z-index: 60;
+	padding: 0.5rem 0.9rem;
+	border-radius: var(--radius);
+	background: var(--bg-elevated);
+	color: var(--label);
+	border: 1px solid var(--separator);
+	box-shadow: var(--shadow-popover);
+	font-size: 0.8125rem;
+	animation: toast-in 0.18s ease-out;
+	transition: opacity 0.4s ease;
+}
+.toast-out { opacity: 0; }
+@keyframes toast-in { from { opacity: 0; transform: translate(-50%, 0.5rem); } }

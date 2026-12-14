@@ -5,7 +5,8 @@ import { state, recentlyWritten, currentPath } from "./state.js";
 import { $$ } from "./dom.js";
 import { api } from "./api.js";
 import { openNote, showNotice, showMessage } from "./viewer.js";
-import { hasUnsavedChanges } from "./editor.js";
+import { hasUnsavedChanges, editorText } from "./editor.js";
+import { clearLinkCache } from "./linking.js";
 import { refreshTree } from "./tree.js";
 import { loadTags } from "./tags.js";
 
@@ -54,6 +55,7 @@ function paths(e) {
 }
 
 async function onNotesChanged(changed) {
+	clearLinkCache();
 	// This tab's own writes have already updated everything
 	if (recentlyWritten()) return;
 	await refreshTree();
@@ -65,7 +67,7 @@ async function onNotesChanged(changed) {
 	if (!state.notes.some(n => n.path === path)) {
 		if (!state.editing) showMessage("Note removed", "The note you were viewing was removed or renamed.");
 		else showNotice("This note was removed or renamed on disk. Your edits are still here.", "Copy text", () =>
-			navigator.clipboard?.writeText(document.querySelector("#editor").value));
+			navigator.clipboard?.writeText(editorText()));
 		return;
 	}
 

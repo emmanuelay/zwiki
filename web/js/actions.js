@@ -3,9 +3,10 @@
 
 import { api } from "./api.js";
 import { state, markWrite } from "./state.js";
-import { $, el, show, noteName, parentFolder } from "./dom.js";
+import { $, el, show, noteName, parentFolder, toast } from "./dom.js";
+import { relativeLink, escapeLinkPath, findNote } from "./linking.js";
 import { ask, confirmAction, tell, choose } from "./dialog.js";
-import { openNote, showMessage } from "./viewer.js";
+import { openNote, showMessage, showNotice } from "./viewer.js";
 import { refreshTree } from "./tree.js";
 import { loadTags } from "./tags.js";
 
@@ -74,17 +75,31 @@ async function rename(path, isFolder) {
 	const to = parentFolder(path) + "/" + name;
 	try {
 		markWrite();
-		const { path: moved } = await api.move(path, to);
+		const { path: moved, updated = [] } = await api.move(path, to);
 		await after();
 		const open = state.page?.path;
 		if (open === path) {
 			await openNote(moved, { force: true });
 		} else if (isFolder && open?.startsWith(path + "/")) {
 			await openNote(moved + open.slice(path.length), { force: true });
+		} else if (open && updated.includes(open)) {
+			// Links in the open note were rewritten on disk
+			if (!state.editing) await openNote(open, { push: false, force: true, keepScroll: true });
+			else showNotice("Renaming updated links in this note on disk. Your edits are still here; saving will ask what to keep.", "Discard my edits and reload", () => openNote(open, { push: false, force: true }));
 		}
+		const others = updated.filter(p => p !== moved && !p.startsWith(moved + "/"));
+		if (others.length) toast(`Updated links in ${others.length} ${others.length === 1 ? "note" : "notes"}`);
 	} catch (err) {
 		await tell("Couldn't rename", err.message);
 	}
+}
+
+// A markdown link to the note at path, relative to the open note (or from
+// the wiki root when none is open).
+function linkTo(path) {
+	const title = findNote(path)?.title || noteName(path);
+	const rel = state.page ? relativeLink(state.page.path, path) : path.slice(1);
+	return `[${title}](${escapeLinkPath(rel)})`;
 }
 
 function countNotes(folder) {
@@ -130,7 +145,7 @@ export function contextMenu(e, type, path, folder) {
 	}
 	if (type === "note") {
 		if (items.length) items.push({ separator: true });
-		items.push({ label: "Copy Wiki Link", action: () => navigator.clipboard?.writeText(`[[${path.slice(1).replace(/\.md$/i, "")}]]`) });
+		items.push({ label: "Copy Link", action: () => navigator.clipboard?.writeText(linkTo(path)) });
 	}
 	if (items.length === 0) return;
 

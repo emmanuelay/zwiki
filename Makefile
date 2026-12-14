@@ -30,6 +30,9 @@ lint: ## Run go vet (CI also runs staticcheck and govulncheck)
 export: build ## Export the example wiki to ./zwiki-site (which must not exist yet)
 	./$(BINARY_NAME) export -out zwiki-site ./tests
 
+vendor-codemirror: ## Rebuild web/vendor/codemirror/codemirror.js (needs npm)
+	cd tools/codemirror && npm install --no-audit --no-fund && npm run build
+
 develop: ## Run with hot reload (ARGS override, e.g. make develop ARGS="-port 8080 ~/wiki")
 	@command -v air >/dev/null 2>&1 || { $(MAKE) doctor; exit 1; }
 	air -- $(ARGS)
@@ -39,4 +42,4 @@ doctor: ## Check that required tools are installed
 	@command -v go >/dev/null 2>&1 && echo "  go: $$(go version)" || echo "  go: NOT INSTALLED"
 	@command -v air >/dev/null 2>&1 && echo "  air: installed" || echo "  air: NOT INSTALLED (go install github.com/air-verse/air@latest)"
 
-.PHONY: help build install uninstall run test lint export develop doctor
+.PHONY: help build install uninstall run test lint export vendor-codemirror develop doctor
