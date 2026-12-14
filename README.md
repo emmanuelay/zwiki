@@ -12,7 +12,9 @@ A small wiki for a folder of markdown files. Point it at any folder (project doc
 - **Backlinks**: every note shows which notes link to it
 - **Search** (`⌘K`): whole words and prefixes, titles ranked first, filter by tag
 - **Tags** from frontmatter, with a tag view and suggestions while tagging
-- **Editor** with a frontmatter form; saving keeps your YAML's types and key order
+- **Editor** (CodeMirror) with markdown highlighting, search and a frontmatter form; saving keeps your YAML's types and key order
+- **Link assistance** while writing: type `[[` to pick a note and get a relative markdown link, `#` for its headings; missing notes and headings are underlined, ⌘-click follows a link
+- **Renames keep links working**: moving or renaming a note or folder rewrites the relative links it would break, in other notes and in the moved notes themselves
 - **Safe saves**: atomic writes, and a warning instead of overwriting when the file changed on disk since you opened it
 - **Live**: changes on disk show up immediately; the page reloads itself when zwiki is restarted
 - **Templates** for new notes, **read-only mode**, **static HTML export**
@@ -67,6 +69,17 @@ zwiki version
 | `⌘\`        | Show or hide the outline |
 | Tab, arrows | Move through the sidebar; Enter opens, ← → close and open folders |
 
+In the editor:
+
+| Keys | |
+|------|-|
+| `[[` | Link to a note: suggests notes by title, file name or path, and inserts `[Title](../folder/note.md)`. Picking “Create …” makes the note next to this one |
+| `](` | Suggests notes for the link you're writing, and fills in empty link text |
+| `#` in a link | Suggests that note's headings (`](#` for this note's) |
+| ⌘-click | Follow the link under the pointer |
+| `⌘F` | Find and replace |
+| Ctrl-Space | Show suggestions |
+
 On Windows and Linux, use Ctrl for ⌘.
 
 ## Notes
@@ -87,6 +100,7 @@ See [[ADR 11]], [the overview](../arkitektur/oversikt.md#databas) and [[Ordlista
 ![](img/schema.svg)
 ```
 
+- **Links**: zwiki writes relative markdown links, which also work on GitHub and in any editor. When you rename or move a note or folder, links that would break are rewritten: links to it from other notes, and relative links (including images) inside the moved notes. Nothing else in the files changes. Wiki-links are matched by name and aren't rewritten.
 - **Wiki-links** `[[name]]` find a note by path (`[[adr/adr-12]]`), title or file name, ignoring case. `[[name|label]]` changes the text, `[[name#heading]]` jumps to a heading, `![[image.png]]` embeds an image. Clicking a link to a missing note offers to create it.
 - **Relative links and images** resolve from the note's folder, as on GitHub. Root-relative paths (`/assets/x.svg`) start at the wiki folder.
 - **Tags** can be a YAML list or a comma-separated string; zwiki keeps whichever you use.
@@ -134,7 +148,7 @@ JSON over HTTP; paths are wiki paths with a leading slash.
 | `PUT /api/notes/{path}` | Save `{content, meta, version}`. `409` with `code: "conflict"` if the file changed since `version` (send an empty version to overwrite) |
 | `POST /api/notes` | Create `{path, template?}`; `409` with `code: "exists"` if it's there |
 | `DELETE /api/notes/{path}` | Delete a note |
-| `POST /api/move` | Rename or move a note or folder `{from, to}`; never overwrites |
+| `POST /api/move` | Rename or move a note or folder `{from, to}`; never overwrites. Returns `{path, updated}`: the new path and the notes whose links were rewritten |
 | `POST /api/folders`, `DELETE /api/folders/{path}` | Create or delete a folder |
 | `GET /api/search?q=` | Results with highlighted fragments, and tag facets |
 | `GET /api/tags`, `GET /api/templates`, `GET /api/links/broken` | Tags with counts, template notes, broken links |
@@ -161,7 +175,7 @@ web/               the UI: plain ES modules, no build step
 
 The catalog is the single source of truth for listings. The file watcher calls `wiki.Sync`, which re-reads only files whose size or modification time changed, updates search, and tells open pages what changed. zwiki's own writes update the catalog immediately.
 
-The UI in `web/js` is split by concern (`viewer`, `editor`, `tree`, `search`, `live`, `tags`, `actions`, `keys`, …); `app.js` wires them together. highlight.js is vendored in `web/vendor`.
+The UI in `web/js` is split by concern (`viewer`, `editor`, `markdown-editor`, `linking`, `tree`, `search`, `live`, `tags`, `actions`, `keys`, …); `app.js` wires them together. highlight.js and a CodeMirror bundle are vendored in `web/vendor`; `make vendor-codemirror` rebuilds the bundle from `tools/codemirror` (needs npm).
 
 ## Develop
 
