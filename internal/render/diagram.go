@@ -1,11 +1,9 @@
-package server
+package render
 
 import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
-	"io"
-	"net/http"
 	"sync"
 	"time"
 
@@ -17,12 +15,12 @@ import (
 // shows the result in an <img>, so no script in an SVG can ever run.
 
 const (
-	maxDiagramSource = 256 << 10 // 256 KiB of Mermaid source is plenty
+	MaxDiagramSource = 256 << 10 // 256 KiB of Mermaid source is plenty
 	diagramTimeout   = 10 * time.Second
 	diagramCacheSize = 256
 )
 
-// Palettes follow the macOS-style tokens in public/css/theme.css.
+// Palettes follow the macOS-style tokens in web/css/theme.css.
 var diagramThemes = map[string]mermaid.Palette{
 	"zwiki-light": {
 		Background: "#ffffff",
@@ -65,14 +63,14 @@ func (c *diagramCache) put(key [32]byte, svg []byte) {
 	c.entries[key] = svg
 }
 
-// RenderDiagram renders Mermaid source to SVG.
+// Diagram renders Mermaid source to SVG in the light or dark palette.
 // Errors are returned as-is so the UI can show what's wrong with the diagram.
-func RenderDiagram(source, themeName string) ([]byte, error) {
-	palette, ok := diagramThemes[themeName]
-	if !ok {
-		themeName = "zwiki-light"
-		palette = diagramThemes[themeName]
+func Diagram(source string, dark bool) ([]byte, error) {
+	themeName := "zwiki-light"
+	if dark {
+		themeName = "zwiki-dark"
 	}
+	palette := diagramThemes[themeName]
 
 	key := sha256.Sum256([]byte(themeName + "\x00" + source))
 	if svg, ok := renderedDiagrams.get(key); ok {
@@ -111,35 +109,4 @@ func RenderDiagram(source, themeName string) ([]byte, error) {
 	case <-time.After(diagramTimeout):
 		return nil, errors.New("diagram took too long to render")
 	}
-}
-
-// RenderDiagramHandler: POST /api/diagram?theme=light|dark with the Mermaid
-// source as the request body. Returns image/svg+xml, or 422 with the error text.
-func (a *Api) RenderDiagramHandler(w http.ResponseWriter, r *http.Request) {
-	source, err := io.ReadAll(io.LimitReader(r.Body, maxDiagramSource+1))
-	if err != nil {
-		http.Error(w, "failed reading diagram source", http.StatusBadRequest)
-		return
-	}
-	if len(source) > maxDiagramSource {
-		http.Error(w, "diagram source is too large", http.StatusRequestEntityTooLarge)
-		return
-	}
-
-	themeName := "zwiki-light"
-	if r.URL.Query().Get("theme") == "dark" {
-		themeName = "zwiki-dark"
-	}
-
-	svg, err := RenderDiagram(string(source), themeName)
-	if err != nil {
-		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-		w.WriteHeader(http.StatusUnprocessableEntity)
-		io.WriteString(w, err.Error())
-		return
-	}
-
-	w.Header().Set("Content-Type", "image/svg+xml")
-	w.Header().Set("Cache-Control", "no-store")
-	w.Write(svg)
 }

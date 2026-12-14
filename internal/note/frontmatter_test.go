@@ -1,12 +1,10 @@
-package nodes
+package note
 
 import (
 	"context"
 	"os"
 	"path/filepath"
 	"testing"
-
-	"github.com/emmanuelay/zwiki/models"
 )
 
 const listDoc = `---
@@ -20,13 +18,40 @@ tags:
 Body text.
 `
 
-func writeDoc(t *testing.T, content string) (*fileSystemRepository, string) {
+// fileDoc round-trips one file through Parse and Update, the way the wiki
+// service does on load and save.
+type fileDoc struct{ path string }
+
+type testNode struct {
+	Meta    map[string]string
+	Content string
+}
+
+func (d *fileDoc) GetNode(_ context.Context, _ string) (testNode, error) {
+	data, err := os.ReadFile(d.path)
+	if err != nil {
+		return testNode{}, err
+	}
+	n, err := Parse(data, d.path)
+	return testNode{Meta: n.Meta, Content: n.Body}, err
+}
+
+func (d *fileDoc) UpdateNode(_ context.Context, _ string, n testNode) error {
+	original, _ := os.ReadFile(d.path)
+	out, err := Update(original, n.Meta, n.Content)
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(d.path, out, 0o644)
+}
+
+func writeDoc(t *testing.T, content string) (*fileDoc, string) {
 	t.Helper()
-	root := t.TempDir()
-	if err := os.WriteFile(filepath.Join(root, "doc.md"), []byte(content), 0o644); err != nil {
+	path := filepath.Join(t.TempDir(), "doc.md")
+	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	return &fileSystemRepository{root: root}, filepath.Join(root, "doc.md")
+	return &fileDoc{path: path}, path
 }
 
 func readFields(t *testing.T, path string) map[string]any {
@@ -73,12 +98,9 @@ func TestReadListTags(t *testing.T) {
 		t.Errorf("tags = %q, want %q", got, want)
 	}
 
-	folder, err := repo.GetAll(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := folder.Nodes[0].Meta["tags"]; got != node.Meta["tags"] {
-		t.Errorf("GetAll tags = %q, GetNode tags = %q", got, node.Meta["tags"])
+	n, _ := Parse([]byte(listDoc), "doc.md")
+	if len(n.Tags) != 3 || n.Tags[0] != "Architecture" || n.Tags[2] != "Access-Management-Service" {
+		t.Errorf("Tags = %v", n.Tags)
 	}
 }
 
@@ -122,7 +144,7 @@ func TestSaveNewTagsWrittenAsList(t *testing.T) {
 	repo, path := writeDoc(t, "# No frontmatter\n")
 	ctx := context.Background()
 
-	err := repo.UpdateNode(ctx, "/doc.md", models.Node{
+	err := repo.UpdateNode(ctx, "/doc.md", testNode{
 		Content: "# No frontmatter",
 		Meta:    map[string]string{"tags": "one, two"},
 	})

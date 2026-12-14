@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>{{.Title}} — {{.SiteTitle}}</title>
+<link rel="stylesheet" href="{{.Root}}_zwiki/site.css">
+<script src="{{.Root}}_zwiki/site.js" defer></script>
+</head>
+<body>
+<nav id="toc" aria-label="Notes">
+  <div class="site-title">{{.SiteTitle}}</div>
+  <div class="site-nav">{{.Nav}}</div>
+</nav>
+<main id="content">
+  <div id="viewer">
+    {{if .Tags}}<div class="tag-bar">{{range .Tags}}<span class="tag-chip">{{.}}</span>{{end}}</div>{{end}}
+    <article class="note">{{.Content}}</article>
+  </div>
+  {{if or .Headings .Backlinks}}
+  <aside id="outline" aria-label="Outline">
+    {{if .Headings}}<div class="outline-title">On this page</div>
+    <ul class="flat-outline">{{range .Headings}}<li class="level-{{.Level}}"><a href="{{.Href}}">{{.Text}}</a></li>{{end}}</ul>{{end}}
+    {{if .Backlinks}}<div class="outline-title backlinks-title">Linked from</div>
+    <ul>{{range .Backlinks}}<li><a href="{{.Href}}">{{.Text}}</a></li>{{end}}</ul>{{end}}
+  </aside>
+  {{end}}
+</main>
+</body>
+</html>
