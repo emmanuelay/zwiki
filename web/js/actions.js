@@ -44,9 +44,8 @@ async function pickTemplate() {
 	if (templates.length === 0) return "";
 	const choice = await choose("Start from a template?", "", [
 		{ label: "Cancel", value: undefined },
-		...templates.map(t => ({ label: t.title, value: t.path })),
 		{ label: "Blank note", value: "", default: true, className: "btn-primary" },
-	]);
+	], templates.map(t => ({ label: t.title, value: t.path })));
 	return choice === null ? undefined : choice;
 }
 

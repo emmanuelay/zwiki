@@ -3,7 +3,7 @@
 
 import { el } from "./dom.js";
 
-function open({ title, message, input, buttons }) {
+function open({ title, message, input, options, buttons }) {
 	return new Promise(resolve => {
 		const field = input ? el("input", {
 			type: "text", className: "dialog-input", value: input.value || "",
@@ -16,6 +16,13 @@ function open({ title, message, input, buttons }) {
 			el("h2", { className: "dialog-title" }, title),
 			message ? el("p", { className: "dialog-message" }, message) : null,
 			field,
+			options?.length ? el("div", { className: "dialog-options" },
+				options.map(o => el("button", {
+					type: "button",
+					className: "dialog-option",
+					onclick: () => { choice = o.value; dialog.close(); },
+				}, o.label))
+			) : null,
 			el("div", { className: "dialog-buttons" },
 				buttons.map(b => el("button", {
 					type: b.default ? "submit" : "button",
@@ -65,9 +72,10 @@ export async function confirmAction(title, message, { ok = "OK", danger = false 
 	return r === true;
 }
 
-// Resolves to the value of the chosen button, or null for Escape.
-export function choose(title, message, buttons) {
-	return open({ title, message, buttons });
+// Resolves to the value of the chosen button or option, or null for Escape.
+// Options are listed one per row above the buttons, for longer lists.
+export function choose(title, message, buttons, options) {
+	return open({ title, message, buttons, options });
 }
 
 export function tell(title, message) {

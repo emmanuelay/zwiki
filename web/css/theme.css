@@ -419,6 +419,28 @@ body {
 
 .dialog-input:focus { border-color: var(--accent); box-shadow: var(--focus-ring); }
 
+.dialog-options {
+	display: flex;
+	flex-direction: column;
+	gap: 0.25rem;
+	margin: 0.25rem 0 0.25rem;
+}
+
+.dialog-option {
+	width: 100%;
+	padding: 0.5rem 0.625rem;
+	text-align: left;
+	font-size: 0.8125rem;
+	border: 1px solid var(--separator);
+	border-radius: var(--radius-sm);
+	background: var(--bg);
+	color: var(--label);
+	cursor: pointer;
+}
+
+.dialog-option:hover { border-color: var(--accent); }
+.dialog-option:focus-visible { outline: none; border-color: var(--accent); box-shadow: var(--focus-ring); }
+
 .dialog-buttons {
 	display: flex;
 	flex-wrap: wrap;
